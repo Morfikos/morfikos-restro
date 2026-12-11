@@ -42,6 +42,16 @@ export function canSell(item: MenuItem, isParcel: boolean): boolean {
  * The menu side of the counter: search, Bills, settings, category tabs,
  * veg / bestseller filters, recently ordered dishes and the dish grid.
  */
+/**
+ * Every category a dish shows under (main one first).
+ *
+ * @param item - The dish.
+ * @returns Its categories.
+ */
+function categoriesOf(item: MenuItem): { id: string; name: string }[] {
+    return item.categories && item.categories.length > 0 ? item.categories : [item.category];
+}
+
 export const MenuPanel = ({ menu, isLoading, error, onRetry, bestsellers, recentIds, cartQuantities, isParcel, billsCount, onAdd, onOpenBills, onOpenSettings }: MenuPanelProps) => {
     const [search, setSearch] = useState("");
     const [category, setCategory] = useState("all");
@@ -53,16 +63,18 @@ export const MenuPanel = ({ menu, isLoading, error, onRetry, bestsellers, recent
     const categories = useMemo(() => {
         const counts = new Map<string, { label: string; count: number }>();
         for (const item of items) {
-            const entry = counts.get(item.category.id) ?? { label: item.category.name, count: 0 };
-            entry.count += 1;
-            counts.set(item.category.id, entry);
+            for (const itemCategory of categoriesOf(item)) {
+                const entry = counts.get(itemCategory.id) ?? { label: itemCategory.name, count: 0 };
+                entry.count += 1;
+                counts.set(itemCategory.id, entry);
+            }
         }
         return [...counts].map(([value, { label, count }]) => ({ value, label, count }));
     }, [items]);
 
     const visible = items.filter(
         (item) =>
-            (category === "all" || item.category.id === category) &&
+            (category === "all" || categoriesOf(item).some((entry) => entry.id === category)) &&
             (filter !== "veg" || item.isVeg) &&
             (filter !== "best" || bestsellers?.has(item.id)) &&
             (!query || item.name.toLowerCase().includes(query) || item.category.name.toLowerCase().includes(query) || (item.code ?? "").toLowerCase() === query || (item.code ?? "").toLowerCase().startsWith(query)),

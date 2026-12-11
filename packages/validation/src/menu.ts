@@ -141,6 +141,30 @@ const addonsSchema = z
   .max(50)
   .refine(hasUniqueNames, { message: "Addon names must be unique" });
 
+/** A photo: a full URL, or a file we stored (e.g. /api/v1/uploads/menu/x.jpg). */
+const imageRefSchema = z.union([
+  imageUrlSchema,
+  z.string().trim().regex(/^\/api\/v1\/uploads\/[\w-]+\/[\w-]+\.(jpg|png|webp)$/, "Invalid photo"),
+]);
+
+/** Up to 8 photos per dish; the first is the primary. */
+const imageUrlsSchema = z.array(imageRefSchema).max(8);
+
+/** Every category a dish shows under (the main categoryId is always one). */
+const categoryIdsSchema = z
+  .array(z.uuid())
+  .min(1)
+  .max(10)
+  .transform((ids) => [...new Set(ids)]);
+
+/** Dishes inside a combo or meal deal. */
+const comboItemsSchema = z
+  .array(z.object({ itemId: z.uuid(), quantity: z.number().int().min(1).max(20).default(1) }))
+  .max(20)
+  .refine((items) => new Set(items.map((item) => item.itemId)).size === items.length, {
+    message: "A dish can be in a combo only once",
+  });
+
 const TIMING_REQUIRED_MESSAGE =
   "availableTimeStart and availableTimeEnd are required when timingEnabled is true";
 
@@ -156,6 +180,11 @@ export const createMenuItemSchema = z
     isVeg: z.boolean(),
     isJain: z.boolean().default(false),
     isRecommended: z.boolean().default(false),
+    isEgg: z.boolean().default(false),
+    isCombo: z.boolean().default(false),
+    categoryIds: categoryIdsSchema.optional(),
+    imageUrls: imageUrlsSchema.optional(),
+    comboItems: comboItemsSchema.default([]),
     allergens: allergensSchema.default([]),
     preparationTime: preparationTimeSchema.optional(),
     imageUrl: imageUrlSchema.optional(),
@@ -192,6 +221,11 @@ export const updateMenuItemSchema = z
     isVeg: z.boolean().optional(),
     isJain: z.boolean().optional(),
     isRecommended: z.boolean().optional(),
+    isEgg: z.boolean().optional(),
+    isCombo: z.boolean().optional(),
+    categoryIds: categoryIdsSchema.optional(),
+    imageUrls: imageUrlsSchema.optional(),
+    comboItems: comboItemsSchema.optional(),
     allergens: allergensSchema.optional(),
     preparationTime: preparationTimeSchema.nullable().optional(),
     imageUrl: imageUrlSchema.nullable().optional(),
@@ -224,6 +258,7 @@ export const upsertBranchMenuItemSchema = z
     price: priceSchema,
     costPrice: priceSchema.nullable().optional(),
     comparePrice: priceSchema.nullable().optional(),
+    deliveryPrice: priceSchema.nullable().optional(),
     isAvailable: z.boolean().optional(),
     dineInAvailable: z.boolean().optional(),
     parcelAvailable: z.boolean().optional(),
@@ -241,6 +276,101 @@ export const upsertBranchMenuItemSchema = z
     },
   );
 
+export const deleteCategoryQuerySchema = z.object({
+  /** "true" deletes an empty category; otherwise it is only hidden. */
+  permanent: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .default(false),
+});
+
+/** New order of categories (all of them, first shown first). */
+export const reorderCategoriesSchema = z.object({
+  organizationId: z.uuid(),
+  ids: z.array(z.uuid()).min(1).max(200),
+});
+
+/** New order of the dishes in one category. */
+export const reorderMenuItemsSchema = z.object({
+  organizationId: z.uuid(),
+  ids: z.array(z.uuid()).min(1).max(500),
+});
+
+export const duplicateMenuItemSchema = z.object({
+  /** Copies this branch's price and channels too. */
+  branchId: z.uuid().optional(),
+});
+
+/** Change prices by a percentage or a fixed amount (can be negative). */
+export const priceChangeSchema = z.object({
+  mode: z.enum(["percent", "amount"]),
+  value: z.number().min(-100_000).max(100_000),
+});
+
+export const MENU_BULK_ACTIONS = [
+  "show",
+  "hide",
+  "sold_out",
+  "in_stock",
+  "feature",
+  "unfeature",
+  "price",
+  "delete",
+] as const;
+
+/** One action on several dishes, from the bulk bar. */
+export const bulkMenuItemsSchema = z
+  .object({
+    organizationId: z.uuid(),
+    branchId: z.uuid(),
+    itemIds: z.array(z.uuid()).min(1).max(500),
+    action: z.enum(MENU_BULK_ACTIONS),
+    price: priceChangeSchema.optional(),
+  })
+  .refine((data) => data.action !== "price" || data.price !== undefined, {
+    message: "price is required for the price action",
+    path: ["price"],
+  });
+
+/** "Bulk price update" from Menu tools: every dish, or one category. */
+export const bulkPriceUpdateSchema = priceChangeSchema.extend({
+  organizationId: z.uuid(),
+  branchId: z.uuid(),
+  categoryId: z.uuid().optional(),
+});
+
+export const menuExportQuerySchema = z.object({
+  organizationId: z.uuid(),
+  branchId: z.uuid(),
+  format: z.enum(["csv", "excel"]).default("excel"),
+});
+
+export const menuImportQuerySchema = z.object({
+  organizationId: z.uuid(),
+  branchId: z.uuid(),
+  /** Dishes whose code matches a row are updated instead of skipped. */
+  replaceByCode: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .default(true),
+});
+
+export const stockPhotoSearchQuerySchema = z.object({
+  q: z.string().trim().min(2).max(100),
+  page: z.coerce.number().int().min(1).max(20).default(1),
+});
+
+/** Saves a free stock photo (picked from search) to our storage. */
+export const importStockPhotoSchema = z.object({
+  photoId: z.string().trim().regex(/^[a-f0-9-]{36}$/i, "Invalid photo"),
+});
+
+/** Makes a dish photo with AI from its name and description. */
+export const generateDishPhotoSchema = z.object({
+  name: menuNameSchema,
+  description: menuDescriptionSchema.optional(),
+});
+
 export const qrCodeParamsSchema = z.object({
   qrCode: z.string().trim().min(1).max(100),
 });
@@ -257,3 +387,10 @@ export type CreateMenuItemInput = z.infer<typeof createMenuItemSchema>;
 export type UpdateMenuItemInput = z.infer<typeof updateMenuItemSchema>;
 export type ListMenuItemsQuery = z.infer<typeof listMenuItemsQuerySchema>;
 export type UpsertBranchMenuItemInput = z.infer<typeof upsertBranchMenuItemSchema>;
+export type ReorderCategoriesInput = z.infer<typeof reorderCategoriesSchema>;
+export type ReorderMenuItemsInput = z.infer<typeof reorderMenuItemsSchema>;
+export type PriceChangeInput = z.infer<typeof priceChangeSchema>;
+export type MenuBulkAction = (typeof MENU_BULK_ACTIONS)[number];
+export type BulkMenuItemsInput = z.infer<typeof bulkMenuItemsSchema>;
+export type BulkPriceUpdateInput = z.infer<typeof bulkPriceUpdateSchema>;
+export type MenuImportQuery = z.infer<typeof menuImportQuerySchema>;

@@ -5,7 +5,7 @@
   --surface-muted: #f3f0eb; /* Quiet fills: tab tracks, hover rows, input add-ons, image placeholders, skeletons. */
   --border: #ebe6df; /* Hairline around cards, buttons and dividers. Decorative only. */
   --border-strong: #948d84; /* Outline of interactive fields: inputs, checkboxes, off toggles (3:1 on surface). */
-  --ink: #1f1d2b; /* Headings and body text on bg and surface (15:1+). */
+  --ink: #111111; /* Headings and body text on bg and surface (17:1+). Neutral near-black. */
   --ink-muted: #6b6672; /* Secondary text: subtitles, descriptions, meta (4.9:1+ on bg, surface and surface-muted). */
   --ink-subtle: #716c78; /* Placeholders and icons inside fields (4.5:1+ on surface). */
   --primary: #4433aa; /* The only accent. Primary buttons, selected tab, active toggle, checked box. Text on it: on-primary (5.7:1). */

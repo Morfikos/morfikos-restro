@@ -17,6 +17,21 @@ import {
   uploadMenuItemImageController,
   getPublicMenuController,
 } from "./controller.js";
+import {
+  bulkMenuItemsController,
+  bulkPriceUpdateController,
+  deleteMenuItemController,
+  duplicateMenuItemController,
+  exportMenuController,
+  generateDishPhotoController,
+  importMenuController,
+  importStockPhotoController,
+  menuImportTemplateController,
+  reorderCategoriesController,
+  reorderMenuItemsController,
+  searchStockPhotosController,
+  uploadDishPhotoController,
+} from "./tools-controller.js";
 
 type MenuIdRoute = { Params: { id: string } };
 type BranchMenuItemRoute = { Params: { branchId: string; itemId: string } };
@@ -122,4 +137,83 @@ export async function menuRoutes(app: FastifyInstance) {
    * GET /api/v1/public/t/:qrCode/menu
    */
   app.get<PublicMenuRoute>("/api/v1/public/t/:qrCode/menu", getPublicMenuController);
+
+  /**
+   * Saves the order categories are shown in.
+   * PUT /api/v1/menu/categories/order
+   */
+  app.put("/api/v1/menu/categories/order", { preHandler: authenticate }, reorderCategoriesController);
+
+  /**
+   * Saves the order dishes are shown in.
+   * PUT /api/v1/menu/items/order
+   */
+  app.put("/api/v1/menu/items/order", { preHandler: authenticate }, reorderMenuItemsController);
+
+  /**
+   * Applies one action (show, hide, sold out, in stock, feature, price, delete) to several dishes.
+   * POST /api/v1/menu/items/bulk
+   */
+  app.post("/api/v1/menu/items/bulk", { preHandler: authenticate }, bulkMenuItemsController);
+
+  /**
+   * Changes prices of every dish, or one category, by a percent or amount.
+   * POST /api/v1/menu/items/bulk-price
+   */
+  app.post("/api/v1/menu/items/bulk-price", { preHandler: authenticate }, bulkPriceUpdateController);
+
+  /**
+   * Deletes a dish. Past orders keep their history.
+   * DELETE /api/v1/menu/items/:id
+   */
+  app.delete<MenuIdRoute>("/api/v1/menu/items/:id", { preHandler: authenticate }, deleteMenuItemController);
+
+  /**
+   * Duplicates a dish with its photos, portions, add-ons and prices.
+   * POST /api/v1/menu/items/:id/duplicate
+   */
+  app.post<MenuIdRoute>("/api/v1/menu/items/:id/duplicate", { preHandler: authenticate }, duplicateMenuItemController);
+
+  /**
+   * Downloads the menu as Excel or CSV.
+   * GET /api/v1/menu/export?organizationId=&branchId=&format=excel|csv
+   */
+  app.get("/api/v1/menu/export", { preHandler: authenticate }, exportMenuController);
+
+  /**
+   * Downloads the Excel template for importing a menu.
+   * GET /api/v1/menu/import/template
+   */
+  app.get("/api/v1/menu/import/template", { preHandler: authenticate }, menuImportTemplateController);
+
+  /**
+   * Imports dishes from an Excel or CSV file (multipart).
+   * POST /api/v1/menu/import?organizationId=&branchId=&replaceByCode=true
+   */
+  app.post("/api/v1/menu/import", { preHandler: authenticate }, importMenuController);
+
+  /**
+   * Searches free (CC0 / public domain) stock photos.
+   * GET /api/v1/menu/photos/search?q=
+   */
+  app.get("/api/v1/menu/photos/search", { preHandler: authenticate }, searchStockPhotosController);
+
+  /**
+   * Saves a picked stock photo to storage.
+   * POST /api/v1/menu/photos/stock
+   */
+  app.post("/api/v1/menu/photos/stock", { preHandler: authenticate }, importStockPhotoController);
+
+  /**
+   * Makes a dish photo with AI from its name and description.
+   * POST /api/v1/menu/photos/generate
+   */
+  app.post("/api/v1/menu/photos/generate", { preHandler: authenticate }, generateDishPhotoController);
+
+  /**
+   * Uploads a dish photo for the gallery (multipart).
+   * POST /api/v1/menu/photos/upload
+   */
+  app.post("/api/v1/menu/photos/upload", { preHandler: authenticate }, uploadDishPhotoController);
+
 }

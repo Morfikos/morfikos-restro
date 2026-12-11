@@ -6,6 +6,8 @@ export interface MenuItem {
     code: string | null;
     description: string | null;
     category: { id: string; name: string };
+    /** Every category the dish shows under (main one first). */
+    categories?: { id: string; name: string }[];
     imageUrl: string | null;
     isVeg: boolean;
     gst: number;

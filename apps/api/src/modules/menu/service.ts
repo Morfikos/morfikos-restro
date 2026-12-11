@@ -141,12 +141,21 @@ export async function listCategories(
       orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
       take: limit,
       skip: offset,
-      select: menuEntitySelect,
+      select: { ...menuEntitySelect, items: { select: { id: true } }, itemLinks: { select: { menuItemId: true } } },
     }),
     prisma.menuCategory.count({ where }),
   ]);
 
-  return { total, limit, offset, categories };
+  return {
+    total,
+    limit,
+    offset,
+    // dishCount: dishes whose main or extra category this is.
+    categories: categories.map(({ items, itemLinks, ...category }) => ({
+      ...category,
+      dishCount: new Set([...items.map((item) => item.id), ...itemLinks.map((link) => link.menuItemId)]).size,
+    })),
+  };
 }
 
 /**
@@ -209,6 +218,7 @@ export async function updateCategory(
 export async function deactivateCategory(
   id: string,
   organizationId: string,
+  permanent = false,
 ) {
   const existing = await prisma.menuCategory.findFirst({
     where: { id, organizationId },
@@ -217,6 +227,23 @@ export async function deactivateCategory(
 
   if (!existing) {
     return null;
+  }
+
+  if (permanent) {
+    // Only an empty category can be deleted; move its dishes first.
+    const dishes = await prisma.menuItem.count({
+      where: { OR: [{ categoryId: existing.id }, { categoryLinks: { some: { categoryId: existing.id } } }] },
+    });
+
+    if (dishes > 0) {
+      throw new MenuServiceError(
+        MenuServiceErrorCode.CATEGORY_NOT_EMPTY,
+        "Categories with dishes in them can't be deleted. Move the dishes first.",
+      );
+    }
+
+    await prisma.menuCategory.delete({ where: { id: existing.id } });
+    return { id: existing.id, isActive: false, deleted: true, updatedAt: new Date() };
   }
 
   if (!existing.isActive) {
@@ -390,6 +417,55 @@ function isCodeConflict(error: unknown): boolean {
 }
 
 /**
+ * Checks that every category exists in the organization and is active.
+ *
+ * @param organizationId - The organization.
+ * @param categoryIds - The categories a dish should show under.
+ * @throws MenuServiceError If any category is missing or hidden.
+ */
+async function assertCategories(organizationId: string, categoryIds: string[]) {
+  const found = await prisma.menuCategory.count({
+    where: { id: { in: categoryIds }, organizationId, isActive: true },
+  });
+
+  if (found !== new Set(categoryIds).size) {
+    throw new MenuServiceError(MenuServiceErrorCode.CATEGORY_NOT_FOUND, "Active category not found");
+  }
+}
+
+/**
+ * Checks the dishes picked for a combo: they belong to the organization,
+ * aren't combos themselves and aren't the combo.
+ *
+ * @param organizationId - The organization.
+ * @param comboItems - The dishes in the combo.
+ * @param comboId - The combo being edited, or null when creating.
+ * @throws MenuServiceError If a dish can't be part of the combo.
+ */
+async function assertComboItems(organizationId: string, comboItems: { itemId: string }[], comboId: string | null) {
+  if (comboItems.length === 0) {
+    return;
+  }
+
+  if (comboId && comboItems.some((entry) => entry.itemId === comboId)) {
+    throw new MenuServiceError(MenuServiceErrorCode.INVALID_COMBO, "A combo can't include itself");
+  }
+
+  const dishes = await prisma.menuItem.findMany({
+    where: { id: { in: comboItems.map((entry) => entry.itemId) }, organizationId },
+    select: { id: true, isCombo: true },
+  });
+
+  if (dishes.length !== comboItems.length) {
+    throw new MenuServiceError(MenuServiceErrorCode.MENU_ITEM_NOT_FOUND, "A dish in the combo was not found");
+  }
+
+  if (dishes.some((dish) => dish.isCombo)) {
+    throw new MenuServiceError(MenuServiceErrorCode.INVALID_COMBO, "A combo can't include another combo");
+  }
+}
+
+/**
  * Fields returned for menu items in API responses.
  */
 const menuItemSelect = {
@@ -401,13 +477,24 @@ const menuItemSelect = {
   gst: true,
   hsn: true,
   imageUrl: true,
+  imageUrls: true,
   isVeg: true,
   isJain: true,
+  isEgg: true,
+  isCombo: true,
   isRecommended: true,
   allergens: true,
   preparationTime: true,
   kitchenStation: true,
   sortOrder: true,
+  categoryLinks: {
+    orderBy: { createdAt: "asc" },
+    select: { category: { select: { id: true, name: true } } },
+  },
+  comboItems: {
+    orderBy: { sortOrder: "asc" },
+    select: { itemId: true, quantity: true, item: { select: { name: true } } },
+  },
   timingEnabled: true,
   availableDays: true,
   availableTimeStart: true,
@@ -440,6 +527,7 @@ const branchItemSelect = {
   price: true,
   costPrice: true,
   comparePrice: true,
+  deliveryPrice: true,
   isAvailable: true,
   dineInAvailable: true,
   parcelAvailable: true,
@@ -460,6 +548,7 @@ type BranchItemRecord = {
   price: DecimalValue;
   costPrice: DecimalValue | null;
   comparePrice: DecimalValue | null;
+  deliveryPrice: DecimalValue | null;
   isAvailable: boolean;
   dineInAvailable: boolean;
   parcelAvailable: boolean;
@@ -487,12 +576,21 @@ function decimalToNumber(value: DecimalValue | null): number | null {
 function serializeMenuItem<
   T extends {
     gst: DecimalValue;
+    category: { id: string; name: string };
+    categoryLinks: Array<{ category: { id: string; name: string } }>;
+    comboItems: Array<{ itemId: string; quantity: number; item: { name: string } }>;
     variants: Array<{ extraPrice: DecimalValue }>;
     addons: Array<{ price: DecimalValue }>;
   },
 >(item: T) {
+  const { categoryLinks, comboItems, ...rest } = item;
+  // The main category always counts, even if its link row is missing.
+  const categories = [item.category, ...categoryLinks.map((link) => link.category).filter((category) => category.id !== item.category.id)];
+
   return {
-    ...item,
+    ...rest,
+    categories,
+    comboItems: comboItems.map((entry) => ({ itemId: entry.itemId, name: entry.item.name, quantity: entry.quantity })),
     gst: item.gst.toNumber(),
     variants: item.variants.map((variant) => ({
       ...variant,
@@ -520,6 +618,7 @@ function serializeBranchFields(
   return {
     price: branchItem ? branchItem.price.toNumber() : null,
     comparePrice: branchItem ? decimalToNumber(branchItem.comparePrice) : null,
+    deliveryPrice: branchItem ? decimalToNumber(branchItem.deliveryPrice) : null,
     // Cost price is margin data, so only owners and managers see it.
     ...(includeCostPrice && {
       costPrice: branchItem ? decimalToNumber(branchItem.costPrice) : null,
@@ -544,21 +643,12 @@ function serializeBranchFields(
 export async function createMenuItem(data: CreateMenuItemInput) {
   await assertActiveOrganization(data.organizationId);
 
-  const category = await prisma.menuCategory.findFirst({
-    where: {
-      id: data.categoryId,
-      organizationId: data.organizationId,
-      isActive: true,
-    },
-    select: { id: true },
-  });
-
-  if (!category) {
-    throw new MenuServiceError(
-      MenuServiceErrorCode.CATEGORY_NOT_FOUND,
-      "Active category not found",
-    );
-  }
+  // The main category comes first; the rest are extra places it shows.
+  const categoryIds = [data.categoryId, ...(data.categoryIds ?? []).filter((id) => id !== data.categoryId)];
+  await assertCategories(data.organizationId, categoryIds);
+  const comboItems = data.isCombo ? data.comboItems : [];
+  await assertComboItems(data.organizationId, comboItems, null);
+  const imageUrls = data.imageUrls ?? (data.imageUrl ? [data.imageUrl] : []);
 
   try {
     // Nested creates keep the item, its variants and addons atomic.
@@ -571,9 +661,13 @@ export async function createMenuItem(data: CreateMenuItemInput) {
         description: data.description || null,
         gst: data.gst,
         hsn: data.hsn,
-        imageUrl: data.imageUrl ?? null,
-        isVeg: data.isVeg,
+        imageUrl: imageUrls[0] ?? null,
+        imageUrls,
+        // An egg dish is never marked veg.
+        isVeg: data.isEgg ? false : data.isVeg,
         isJain: data.isJain,
+        isEgg: data.isEgg,
+        isCombo: data.isCombo,
         isRecommended: data.isRecommended,
         allergens: data.allergens,
         preparationTime: data.preparationTime ?? null,
@@ -596,6 +690,10 @@ export async function createMenuItem(data: CreateMenuItemInput) {
             ...addon,
             sortOrder: index,
           })),
+        },
+        categoryLinks: { create: categoryIds.map((categoryId) => ({ categoryId })) },
+        comboItems: {
+          create: comboItems.map((entry, index) => ({ itemId: entry.itemId, quantity: entry.quantity, sortOrder: index })),
         },
       },
       select: menuItemSelect,
@@ -640,6 +738,12 @@ export async function updateMenuItem(
     where: { id, organizationId },
     select: {
       id: true,
+      categoryId: true,
+      isVeg: true,
+      isEgg: true,
+      isCombo: true,
+      imageUrl: true,
+      imageUrls: true,
       timingEnabled: true,
       availableTimeStart: true,
       availableTimeEnd: true,
@@ -650,19 +754,41 @@ export async function updateMenuItem(
     return null;
   }
 
-  if (data.categoryId !== undefined) {
-    const category = await prisma.menuCategory.findFirst({
-      where: { id: data.categoryId, organizationId, isActive: true },
-      select: { id: true },
-    });
+  // Categories: the main one stays first. Sending only categoryIds keeps
+  // the main category if it's still picked, else the first picked becomes main.
+  let mainCategoryId = data.categoryId ?? existing.categoryId;
+  let categoryIds: string[] | undefined;
 
-    if (!category) {
-      throw new MenuServiceError(
-        MenuServiceErrorCode.CATEGORY_NOT_FOUND,
-        "Active category not found",
-      );
+  if (data.categoryIds !== undefined) {
+    if (data.categoryId === undefined && !data.categoryIds.includes(mainCategoryId)) {
+      mainCategoryId = data.categoryIds[0]!;
     }
+    categoryIds = [mainCategoryId, ...data.categoryIds.filter((categoryId) => categoryId !== mainCategoryId)];
+  } else if (data.categoryId !== undefined) {
+    categoryIds = [data.categoryId];
   }
+
+  if (categoryIds) {
+    await assertCategories(organizationId, categoryIds);
+  }
+
+  const isCombo = data.isCombo ?? existing.isCombo;
+  const comboItems = data.comboItems !== undefined || data.isCombo === false ? (isCombo ? (data.comboItems ?? []) : []) : undefined;
+
+  if (comboItems) {
+    await assertComboItems(organizationId, comboItems, existing.id);
+  }
+
+  // Photos: the gallery and the main photo (first one) stay in step.
+  let imageUrls: string[] | undefined;
+
+  if (data.imageUrls !== undefined) {
+    imageUrls = data.imageUrls;
+  } else if (data.imageUrl !== undefined) {
+    imageUrls = data.imageUrl === null ? [] : [data.imageUrl, ...existing.imageUrls.filter((url) => url !== data.imageUrl && url !== existing.imageUrl)];
+  }
+
+  const isEgg = data.isEgg ?? existing.isEgg;
 
   const timingEnabled = data.timingEnabled ?? existing.timingEnabled;
   const availableTimeStart =
@@ -685,7 +811,10 @@ export async function updateMenuItem(
     const item = await prisma.menuItem.update({
       where: { id: existing.id },
       data: {
-        ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
+        ...(categoryIds && {
+          categoryId: mainCategoryId,
+          categoryLinks: { deleteMany: {}, create: categoryIds.map((categoryId) => ({ categoryId })) },
+        }),
         ...(data.name !== undefined && { name: data.name }),
         ...(data.code !== undefined && { code: data.code }),
         ...(data.description !== undefined && {
@@ -693,8 +822,18 @@ export async function updateMenuItem(
         }),
         ...(data.gst !== undefined && { gst: data.gst }),
         ...(data.hsn !== undefined && { hsn: data.hsn }),
-        ...(data.imageUrl !== undefined && { imageUrl: data.imageUrl }),
+        ...(imageUrls && { imageUrls, imageUrl: imageUrls[0] ?? null }),
         ...(data.isVeg !== undefined && { isVeg: data.isVeg }),
+        // An egg dish is never marked veg.
+        ...(isEgg && { isVeg: false }),
+        ...(data.isEgg !== undefined && { isEgg: data.isEgg }),
+        ...(data.isCombo !== undefined && { isCombo: data.isCombo }),
+        ...(comboItems && {
+          comboItems: {
+            deleteMany: {},
+            create: comboItems.map((entry, index) => ({ itemId: entry.itemId, quantity: entry.quantity, sortOrder: index })),
+          },
+        }),
         ...(data.isJain !== undefined && { isJain: data.isJain }),
         ...(data.isRecommended !== undefined && {
           isRecommended: data.isRecommended,
@@ -738,6 +877,13 @@ export async function updateMenuItem(
       select: menuItemSelect,
     });
 
+    // Photos taken out of the gallery are removed from storage.
+    if (imageUrls) {
+      const removed = new Set([...existing.imageUrls, ...(existing.imageUrl ? [existing.imageUrl] : [])]);
+      imageUrls.forEach((url) => removed.delete(url));
+      await Promise.all([...removed].map((url) => deleteUpload(url)));
+    }
+
     return serializeMenuItem(item);
   } catch (error: unknown) {
     if (isPrismaUniqueConstraintError(error)) {
@@ -772,7 +918,10 @@ export async function listMenuItems(
 ) {
   const where = {
     organizationId,
-    ...(query.categoryId !== undefined && { categoryId: query.categoryId }),
+    // A dish shows under its main category and every extra one.
+    ...(query.categoryId !== undefined && {
+      OR: [{ categoryId: query.categoryId }, { categoryLinks: { some: { categoryId: query.categoryId } } }],
+    }),
     ...(query.isActive !== undefined && { isActive: query.isActive }),
   };
 
@@ -849,7 +998,7 @@ export async function setMenuItemImage(
 ) {
   const existing = await prisma.menuItem.findFirst({
     where: { id, organizationId },
-    select: { id: true, imageUrl: true },
+    select: { id: true, imageUrl: true, imageUrls: true },
   });
 
   if (!existing) {
@@ -857,8 +1006,10 @@ export async function setMenuItemImage(
   }
 
   const imageUrl = await saveUpload(image, MENU_IMAGE_FOLDER, extension);
+  // The new photo replaces the main one; the rest of the gallery stays.
+  const imageUrls = [imageUrl, ...existing.imageUrls.filter((url) => url !== existing.imageUrl)].slice(0, 8);
 
-  await prisma.menuItem.update({ where: { id: existing.id }, data: { imageUrl } });
+  await prisma.menuItem.update({ where: { id: existing.id }, data: { imageUrl, imageUrls } });
   await deleteUpload(existing.imageUrl);
 
   return getMenuItem(id, organizationId, includeCostPrice);
@@ -962,6 +1113,7 @@ export async function upsertBranchMenuItem(
       price: data.price,
       costPrice: data.costPrice ?? null,
       comparePrice: data.comparePrice ?? null,
+      deliveryPrice: data.deliveryPrice ?? null,
       isAvailable: data.isAvailable ?? true,
       dineInAvailable: data.dineInAvailable ?? true,
       parcelAvailable: data.parcelAvailable ?? true,
@@ -972,6 +1124,7 @@ export async function upsertBranchMenuItem(
       price: data.price,
       ...(data.costPrice !== undefined && { costPrice: data.costPrice }),
       ...(data.comparePrice !== undefined && { comparePrice: data.comparePrice }),
+      ...(data.deliveryPrice !== undefined && { deliveryPrice: data.deliveryPrice }),
       // A manager's choice overrides auto-86 (it won't switch the dish back on).
       ...(data.isAvailable !== undefined && { isAvailable: data.isAvailable, autoUnavailableAt: null }),
       ...(data.dineInAvailable !== undefined && {
@@ -1129,51 +1282,65 @@ export async function getPublicMenu(qrCode: string) {
     },
   };
 
+  const publicItemSelect = {
+    id: true,
+    name: true,
+    description: true,
+    imageUrl: true,
+    imageUrls: true,
+    isVeg: true,
+    isJain: true,
+    isEgg: true,
+    isCombo: true,
+    isRecommended: true,
+    allergens: true,
+    preparationTime: true,
+    sortOrder: true,
+    timingEnabled: true,
+    availableDays: true,
+    availableTimeStart: true,
+    availableTimeEnd: true,
+    comboItems: {
+      orderBy: { sortOrder: "asc" as const },
+      select: { quantity: true, item: { select: { name: true } } },
+    },
+    variants: {
+      where: { dineInAvailable: true },
+      orderBy: { sortOrder: "asc" as const },
+      select: { id: true, name: true, extraPrice: true },
+    },
+    addons: {
+      orderBy: { sortOrder: "asc" as const },
+      select: { id: true, name: true, price: true, isVeg: true },
+    },
+    branchItems: {
+      where: { branchId: branch.id },
+      select: {
+        price: true,
+        comparePrice: true,
+        maxQuantityPerOrder: true,
+      },
+    },
+  };
+
+  // A dish shows under its main category and every extra one it's linked to.
   const categories = await prisma.menuCategory.findMany({
     where: {
       organizationId: branch.organizationId,
       isActive: true,
-      items: { some: orderableItemWhere },
+      OR: [
+        { items: { some: orderableItemWhere } },
+        { itemLinks: { some: { menuItem: orderableItemWhere } } },
+      ],
     },
     orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
     select: {
       id: true,
       name: true,
-      items: {
-        where: orderableItemWhere,
-        orderBy: [{ sortOrder: "asc" }, { name: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          description: true,
-          imageUrl: true,
-          isVeg: true,
-          isJain: true,
-          isRecommended: true,
-          allergens: true,
-          preparationTime: true,
-          timingEnabled: true,
-          availableDays: true,
-          availableTimeStart: true,
-          availableTimeEnd: true,
-          variants: {
-            where: { dineInAvailable: true },
-            orderBy: { sortOrder: "asc" },
-            select: { id: true, name: true, extraPrice: true },
-          },
-          addons: {
-            orderBy: { sortOrder: "asc" },
-            select: { id: true, name: true, price: true, isVeg: true },
-          },
-          branchItems: {
-            where: { branchId: branch.id },
-            select: {
-              price: true,
-              comparePrice: true,
-              maxQuantityPerOrder: true,
-            },
-          },
-        },
+      items: { where: orderableItemWhere, select: publicItemSelect },
+      itemLinks: {
+        where: { menuItem: orderableItemWhere },
+        select: { menuItem: { select: publicItemSelect } },
       },
     },
   });
@@ -1181,41 +1348,53 @@ export async function getPublicMenu(qrCode: string) {
   const clock = getBranchClock(branch.timezone, new Date());
 
   const menuCategories = categories
-    .map((category) => ({
-      id: category.id,
-      name: category.name,
-      items: category.items
-        .filter((item) => isWithinItemTiming(item, clock))
-        .map((item) => {
-          // The where clause guarantees exactly one entry for this branch.
-          const branchItem = item.branchItems[0];
+    .map((category) => {
+      const byId = new Map(category.items.map((item) => [item.id, item]));
+      category.itemLinks.forEach((link) => byId.set(link.menuItem.id, link.menuItem));
+      const items = [...byId.values()].sort((a, b) => a.sortOrder - b.sortOrder || a.name.localeCompare(b.name));
 
-          return {
-            id: item.id,
-            name: item.name,
-            description: item.description,
-            imageUrl: item.imageUrl,
-            price: branchItem ? branchItem.price.toNumber() : null,
-            comparePrice: branchItem
-              ? decimalToNumber(branchItem.comparePrice)
-              : null,
-            isVeg: item.isVeg,
-            isJain: item.isJain,
-            isRecommended: item.isRecommended,
-            allergens: item.allergens,
-            preparationTime: item.preparationTime,
-            maxQuantityPerOrder: branchItem?.maxQuantityPerOrder ?? null,
-            variants: item.variants.map((variant) => ({
-              ...variant,
-              extraPrice: variant.extraPrice.toNumber(),
-            })),
-            addons: item.addons.map((addon) => ({
-              ...addon,
-              price: addon.price.toNumber(),
-            })),
-          };
-        }),
-    }))
+      return {
+        id: category.id,
+        name: category.name,
+        items: items
+          .filter((item) => isWithinItemTiming(item, clock))
+          .map((item) => {
+            // The where clause guarantees exactly one entry for this branch.
+            const branchItem = item.branchItems[0];
+
+            return {
+              id: item.id,
+              name: item.name,
+              description: item.description,
+              imageUrl: item.imageUrl,
+              imageUrls: item.imageUrls,
+              price: branchItem ? branchItem.price.toNumber() : null,
+              comparePrice: branchItem
+                ? decimalToNumber(branchItem.comparePrice)
+                : null,
+              isVeg: item.isVeg,
+              isJain: item.isJain,
+              isEgg: item.isEgg,
+              isRecommended: item.isRecommended,
+              allergens: item.allergens,
+              preparationTime: item.preparationTime,
+              maxQuantityPerOrder: branchItem?.maxQuantityPerOrder ?? null,
+              // Guests see what's inside a combo.
+              comboItems: item.isCombo
+                ? item.comboItems.map((entry) => ({ name: entry.item.name, quantity: entry.quantity }))
+                : [],
+              variants: item.variants.map((variant) => ({
+                ...variant,
+                extraPrice: variant.extraPrice.toNumber(),
+              })),
+              addons: item.addons.map((addon) => ({
+                ...addon,
+                price: addon.price.toNumber(),
+              })),
+            };
+          }),
+      };
+    })
     .filter((category) => category.items.length > 0);
 
   return {

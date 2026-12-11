@@ -7,6 +7,7 @@ import {
   createCategorySchema,
   createCuisineSchema,
   createMenuItemSchema,
+  deleteCategoryQuerySchema,
   listMenuItemsQuerySchema,
   listMenuQuerySchema,
   menuIdSchema,
@@ -57,7 +58,7 @@ type PublicMenuRequest = FastifyRequest<{
 }>;
 
 /** Roles allowed to create and change menu data. */
-const MENU_MANAGER_ROLES: UserRole[] = ["owner", "manager"];
+export const MENU_MANAGER_ROLES: UserRole[] = ["owner", "manager"];
 
 /** Roles allowed to read menu data inside the organization. */
 const MENU_READER_ROLES: UserRole[] = ["owner", "manager", "waiter", "staff"];
@@ -116,7 +117,7 @@ function sendMissingOrganization(reply: FastifyReply) {
  * @param logMessage - The message to log alongside the error.
  * @returns An internal server error response.
  */
-function sendUnexpectedError(
+export function sendUnexpectedError(
   request: FastifyRequest,
   reply: FastifyReply,
   error: unknown,
@@ -144,7 +145,7 @@ function sendUnexpectedError(
  * @param allowedRoles - Roles permitted to perform the action.
  * @returns The organization ID, or null after an error response was sent.
  */
-function authorizeMenuRequest(
+export function authorizeMenuRequest(
   request: FastifyRequest,
   reply: FastifyReply,
   allowedRoles: UserRole[] = MENU_MANAGER_ROLES,
@@ -178,7 +179,7 @@ function authorizeMenuRequest(
  * @param reply - The Fastify reply instance.
  * @returns An error response for known service errors, or null.
  */
-function handleMenuServiceError(
+export function handleMenuServiceError(
   error: unknown,
   reply: FastifyReply,
 ) {
@@ -266,6 +267,18 @@ function handleMenuServiceError(
         error.message,
         ErrorCode.VALIDATION_ERROR,
       );
+
+    case "CATEGORY_NOT_EMPTY":
+      return sendError(reply, 409, error.message, ErrorCode.CATEGORY_NOT_EMPTY);
+
+    case "INVALID_COMBO":
+      return sendError(reply, 400, error.message, ErrorCode.INVALID_COMBO);
+
+    case "INVALID_MENU_FILE":
+      return sendError(reply, 400, error.message, ErrorCode.INVALID_MENU_FILE);
+
+    case "PHOTO_SERVICE_UNAVAILABLE":
+      return sendError(reply, 502, error.message, ErrorCode.PHOTO_SERVICE_UNAVAILABLE);
 
     default:
       return null;
@@ -483,9 +496,11 @@ export async function deleteCategoryController(
   }
 
   try {
+    const permanent = deleteCategoryQuerySchema.safeParse(request.query).data?.permanent ?? false;
     const category = await deactivateCategory(
       parsed.data.id,
       organizationId,
+      permanent,
     );
 
     if (!category) {
@@ -500,7 +515,7 @@ export async function deleteCategoryController(
     return sendSuccess(
       reply,
       200,
-      "Category deactivated successfully",
+      permanent ? "Category deleted successfully" : "Category deactivated successfully",
       category,
     );
   } catch (error: unknown) {

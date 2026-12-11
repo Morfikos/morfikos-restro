@@ -1,75 +1,131 @@
-import { useEffect, useState } from "react";
-import { Alert, Button, SettingRow, TextField } from "@morfikos/design-system";
+import { useState } from "react";
+import { Alert, Badge, Button, TextField } from "@morfikos/design-system";
 import { RdsModal } from "@/components/rds-modal";
 import type { Category } from "./api";
 
-interface CategoryDialogProps {
+interface CategoriesDialogProps {
     isOpen: boolean;
     onClose: () => void;
-    /** The category to edit, or null to add one. */
-    category: Category | null;
-    isSubmitting: boolean;
+    categories: Category[];
+    /** Saves a new order (IDs, first shown first). */
+    onReorder: (ids: string[]) => void;
+    onRename: (category: Category, name: string) => Promise<void>;
+    onDelete: (category: Category) => Promise<void>;
+    onAdd: (name: string) => Promise<void>;
     error: string | null;
-    onSave: (input: { name: string; isActive: boolean }) => void;
 }
 
 /**
- * Add or rename a menu category, or hide it (its dishes disappear from
- * POS and the QR menu with it).
+ * Categories, as in the design: the order guests see (move up / down),
+ * rename, delete empty ones and add new ones.
  */
-export const CategoryDialog = ({ isOpen, onClose, category, isSubmitting, error, onSave }: CategoryDialogProps) => {
+export const CategoriesDialog = ({ isOpen, onClose, categories, onReorder, onRename, onDelete, onAdd, error }: CategoriesDialogProps) => {
     const [name, setName] = useState("");
-    const [isActive, setIsActive] = useState(true);
-    const [touched, setTouched] = useState(false);
+    const [editing, setEditing] = useState<{ id: string; name: string } | null>(null);
+    const [busy, setBusy] = useState<string | null>(null);
 
-    useEffect(() => {
-        if (isOpen) {
-            setName(category?.name ?? "");
-            setIsActive(category?.isActive ?? true);
-            setTouched(false);
+    const move = (index: number, by: -1 | 1) => {
+        const ids = categories.map((category) => category.id);
+        const [moved] = ids.splice(index, 1);
+        ids.splice(index + by, 0, moved!);
+        onReorder(ids);
+    };
+
+    const run = async (key: string, work: () => Promise<void>) => {
+        setBusy(key);
+        try {
+            await work();
+        } catch {
+            // The error shows from the mutation.
+        } finally {
+            setBusy(null);
         }
-    }, [isOpen, category]);
-
-    const save = () => {
-        setTouched(true);
-        if (name.trim()) onSave({ name: name.trim(), isActive });
     };
 
     return (
         <RdsModal
             isOpen={isOpen}
             onClose={onClose}
-            title={category ? "Edit category" : "Add category"}
-            subtitle="Categories group dishes in POS and on the QR menu."
+            title="Categories"
+            subtitle="Order here is the order guests see"
             icon="file-text"
-            size="sm"
-            footer={[
-                <Button key="cancel" variant="secondary" onClick={onClose}>
-                    Cancel
-                </Button>,
-                <Button key="save" icon="check" loading={isSubmitting} disabled={isSubmitting} onClick={save}>
-                    {category ? "Save changes" : "Add category"}
-                </Button>,
-            ]}
+            footer={null}
         >
             <div className="flex flex-col gap-4">
-                <TextField
-                    label="Name"
-                    required
-                    placeholder="e.g. Starters"
-                    value={name}
-                    error={touched && !name.trim() ? "Enter a name" : undefined}
-                    onChange={(event) => setName(event.target.value)}
-                    onKeyDown={(event) => event.key === "Enter" && save()}
-                />
-                <div className="rounded-xl border border-secondary">
-                    <SettingRow title="Visible on the menu" description="Hiding a category hides all its dishes." checked={isActive} onChange={setIsActive} />
-                </div>
-                {error && (
-                    <Alert tone="danger" title="Not saved">
-                        {error}
-                    </Alert>
+                {categories.length > 0 && (
+                    <ul className="flex flex-col divide-y divide-secondary rounded-xl border border-secondary">
+                        {categories.map((category, index) => (
+                            <li key={category.id} className="flex items-center gap-2 px-3 py-2.5">
+                                {editing?.id === category.id ? (
+                                    <form
+                                        className="flex flex-1 items-center gap-2"
+                                        onSubmit={(event) => {
+                                            event.preventDefault();
+                                            if (!editing.name.trim()) return;
+                                            void run(`rename-${category.id}`, async () => {
+                                                await onRename(category, editing.name.trim());
+                                                setEditing(null);
+                                            });
+                                        }}
+                                    >
+                                        <div className="flex-1">
+                                            <TextField aria-label="Category name" value={editing.name} onChange={(event) => setEditing({ ...editing, name: event.target.value })} />
+                                        </div>
+                                        <Button type="submit" size="sm" loading={busy === `rename-${category.id}`}>
+                                            Save
+                                        </Button>
+                                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                                            Cancel
+                                        </Button>
+                                    </form>
+                                ) : (
+                                    <>
+                                        <button type="button" className="flex-1 text-left font-semibold text-primary hover:underline" onClick={() => setEditing({ id: category.id, name: category.name })} title="Rename">
+                                            {category.name}
+                                            {!category.isActive && <span className="ml-2 text-xs font-normal text-tertiary">(hidden)</span>}
+                                        </button>
+                                        <Badge tone="neutral" size="sm">
+                                            {`${category.dishCount} ${category.dishCount === 1 ? "dish" : "dishes"}`}
+                                        </Badge>
+                                        <Button size="sm" variant="ghost" icon="chevron-up" label={`Move ${category.name} up`} disabled={index === 0} onClick={() => move(index, -1)} />
+                                        <Button size="sm" variant="ghost" icon="chevron-down" label={`Move ${category.name} down`} disabled={index === categories.length - 1} onClick={() => move(index, 1)} />
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            icon="trash"
+                                            label={category.dishCount > 0 ? `${category.name} has dishes` : `Delete ${category.name}`}
+                                            disabled={category.dishCount > 0}
+                                            loading={busy === `delete-${category.id}`}
+                                            onClick={() => void run(`delete-${category.id}`, () => onDelete(category))}
+                                        />
+                                    </>
+                                )}
+                            </li>
+                        ))}
+                    </ul>
                 )}
+
+                <form
+                    className="flex items-end gap-2"
+                    onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!name.trim()) return;
+                        void run("add", async () => {
+                            await onAdd(name.trim());
+                            setName("");
+                        });
+                    }}
+                >
+                    <div className="flex-1">
+                        <TextField label="New category" placeholder="e.g. Breakfast" value={name} onChange={(event) => setName(event.target.value)} />
+                    </div>
+                    <Button type="submit" variant="secondary" icon="plus" disabled={!name.trim()} loading={busy === "add"}>
+                        Add
+                    </Button>
+                </form>
+
+                {error && <Alert tone="danger" title={error} />}
+                <p className="text-sm text-tertiary">Categories with dishes in them can't be deleted. Move the dishes first.</p>
             </div>
         </RdsModal>
     );

@@ -20,6 +20,7 @@
     "@morfikos/types": "workspace:*",
     "@morfikos/validation": "workspace:*",
     "date-fns": "^4.4.0",
+    "exceljs": "^4.4.0",
     "fastify": "^5.6.1",
     "qrcode": "^1.5.4",
     "zod": "^4.6.5"
