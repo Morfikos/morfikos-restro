@@ -1,0 +1,78 @@
+/* Tailwind v4 utilities for the design tokens, so custom markup matches the
+   components. Import it after "tailwindcss" and the design system CSS:
+
+     @import "tailwindcss";
+     @import "@morfikos/design-system/styles.css";
+     @import "@morfikos/design-system/tailwind.css";
+
+   Everything is prefixed "rds-" (bg-rds-surface, text-rds-ink, rounded-rds-lg,
+   shadow-rds-sm) so it can live next to Untitled UI, which already uses
+   names like bg-primary and text-primary with different meanings.
+   Spacing needs no mapping: Tailwind's p-1 / p-2 / p-3 / p-4 / p-6 / p-8 /
+   p-12 are exactly space-1 … space-12 (4 / 8 / 12 / 16 / 24 / 32 / 48 px).
+
+   "inline" keeps the var() references, so dark mode (data-theme="dark")
+   switches these utilities too. */
+@theme inline {
+  --color-rds-bg: var(--bg);
+  --color-rds-surface: var(--surface);
+  --color-rds-surface-muted: var(--surface-muted);
+  --color-rds-border: var(--border);
+  --color-rds-border-strong: var(--border-strong);
+  --color-rds-ink: var(--ink);
+  --color-rds-ink-muted: var(--ink-muted);
+  --color-rds-ink-subtle: var(--ink-subtle);
+  --color-rds-primary: var(--primary);
+  --color-rds-primary-hover: var(--primary-hover);
+  --color-rds-primary-soft: var(--primary-soft);
+  --color-rds-primary-text: var(--primary-text);
+  --color-rds-on-primary: var(--on-primary);
+  --color-rds-success: var(--success);
+  --color-rds-success-soft: var(--success-soft);
+  --color-rds-warning: var(--warning);
+  --color-rds-warning-soft: var(--warning-soft);
+  --color-rds-danger: var(--danger);
+  --color-rds-danger-soft: var(--danger-soft);
+  --color-rds-chart-1: var(--chart-1);
+  --color-rds-chart-2: var(--chart-2);
+  --color-rds-chart-3: var(--chart-3);
+
+  --radius-rds-sm: var(--rds-radius-sm);
+  --radius-rds-md: var(--rds-radius-md);
+  --radius-rds-lg: var(--rds-radius-lg);
+  --radius-rds-xl: var(--rds-radius-xl);
+  --radius-rds-pill: var(--rds-radius-pill);
+
+  --shadow-rds-sm: var(--rds-shadow-sm);
+  --shadow-rds-md: var(--rds-shadow-md);
+  --shadow-rds-lg: var(--rds-shadow-lg);
+
+  --font-rds: var(--font-sans);
+
+  /* Type scale: text-rds-page-title, text-rds-body, … */
+  --text-rds-eyebrow: 12px;
+  --text-rds-eyebrow--line-height: 16px;
+  --text-rds-eyebrow--font-weight: 600;
+  --text-rds-eyebrow--letter-spacing: 0.16em;
+  --text-rds-page-title: 32px;
+  --text-rds-page-title--line-height: 40px;
+  --text-rds-page-title--font-weight: 700;
+  --text-rds-page-title--letter-spacing: -0.02em;
+  --text-rds-stat: 28px;
+  --text-rds-stat--line-height: 36px;
+  --text-rds-stat--font-weight: 600;
+  --text-rds-stat--letter-spacing: -0.01em;
+  --text-rds-title: 18px;
+  --text-rds-title--line-height: 26px;
+  --text-rds-title--font-weight: 600;
+  --text-rds-heading: 15px;
+  --text-rds-heading--line-height: 22px;
+  --text-rds-heading--font-weight: 600;
+  --text-rds-body: 15px;
+  --text-rds-body--line-height: 22px;
+  --text-rds-small: 13px;
+  --text-rds-small--line-height: 18px;
+  --text-rds-small--font-weight: 500;
+  --text-rds-caption: 12px;
+  --text-rds-caption--line-height: 16px;
+}
