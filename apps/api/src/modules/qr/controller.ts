@@ -692,48 +692,60 @@ export async function listServiceRequestsController(
 }
 
 /**
- * Builds a controller that acknowledges or resolves a table request.
+ * Acknowledges or resolves a table request.
  *
+ * @param request - The incoming request containing the request ID.
+ * @param reply - The Fastify reply instance.
  * @param resolve - True to mark it done, false to acknowledge it.
- * @returns The controller.
+ * @returns The updated request or an error response.
  */
-function updateServiceRequestController(resolve: boolean) {
-  return async function (request: ServiceRequestRequest, reply: FastifyReply) {
-    const actor = authorizeQrRequest(request, reply);
+async function handleServiceRequestUpdate(request: ServiceRequestRequest, reply: FastifyReply, resolve: boolean) {
+  const actor = authorizeQrRequest(request, reply);
 
-    if (!actor) {
-      return reply;
+  if (!actor) {
+    return reply;
+  }
+
+  const parsed = serviceRequestIdParamsSchema.safeParse(request.params);
+
+  if (!parsed.success) {
+    return sendValidationError(reply, parsed.error);
+  }
+
+  try {
+    const updated = await updateServiceRequest(actor, parsed.data.requestId, resolve);
+
+    if (!updated) {
+      return sendError(reply, 404, "Table request not found", ErrorCode.SERVICE_REQUEST_NOT_FOUND);
     }
 
-    const parsed = serviceRequestIdParamsSchema.safeParse(request.params);
-
-    if (!parsed.success) {
-      return sendValidationError(reply, parsed.error);
-    }
-
-    try {
-      const updated = await updateServiceRequest(actor, parsed.data.requestId, resolve);
-
-      if (!updated) {
-        return sendError(reply, 404, "Table request not found", ErrorCode.SERVICE_REQUEST_NOT_FOUND);
-      }
-
-      return sendSuccess(reply, 200, resolve ? "Request marked as done" : "Request acknowledged", updated);
-    } catch (error: unknown) {
-      return sendCaughtError(request, reply, error, "Failed to update table request");
-    }
-  };
+    return sendSuccess(reply, 200, resolve ? "Request marked as done" : "Request acknowledged", updated);
+  } catch (error: unknown) {
+    return sendCaughtError(request, reply, error, "Failed to update table request");
+  }
 }
 
 /**
  * Acknowledges a table request ("on my way").
+ *
+ * @param request - The incoming request containing the request ID.
+ * @param reply - The Fastify reply instance.
+ * @returns The updated request or an error response.
  */
-export const acknowledgeServiceRequestController = updateServiceRequestController(false);
+export async function acknowledgeServiceRequestController(request: ServiceRequestRequest, reply: FastifyReply) {
+  return handleServiceRequestUpdate(request, reply, false);
+}
 
 /**
  * Marks a table request as done.
+ *
+ * @param request - The incoming request containing the request ID.
+ * @param reply - The Fastify reply instance.
+ * @returns The updated request or an error response.
  */
-export const resolveServiceRequestController = updateServiceRequestController(true);
+export async function resolveServiceRequestController(request: ServiceRequestRequest, reply: FastifyReply) {
+  return handleServiceRequestUpdate(request, reply, true);
+}
 
 /**
  * Retrieves a branch's QR ordering settings.

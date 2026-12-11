@@ -1,0 +1,148 @@
+/* =====================================================================
+   Untitled UI → Restaurant Design System bridge.
+
+   The owner, staff and guest apps are built with Untitled UI, whose
+   components read semantic variables (bg-primary, text-tertiary,
+   border-secondary, bg-brand-solid …). This file points those variables
+   at the design tokens in tokens.css, so every existing screen follows
+   the design system without changing component code.
+
+   Import it after the app's Untitled UI theme.css:
+     @import "./theme.css";
+     @import "@morfikos/design-system/styles.css";
+     @import "@morfikos/design-system/tailwind.css";
+     @import "@morfikos/design-system/untitled-bridge.css";
+
+   It's unlayered on purpose: it beats Untitled UI's @theme / @layer base
+   values in both light and dark mode. Dark mode needs no second block,
+   because the tokens it points at switch on .dark-mode / data-theme="dark".
+   ===================================================================== */
+
+:root {
+    /* ---------- Brand scale: shades of the one accent (primary) ----------
+       Untitled UI uses brand-600 for solid fills, brand-700 for brand text,
+       brand-50 for soft fills and brand-500 for the focus ring. */
+    --color-brand-25: color-mix(in srgb, var(--primary-soft) 50%, var(--surface));
+    --color-brand-50: var(--primary-soft);
+    --color-brand-100: color-mix(in srgb, var(--primary) 12%, var(--surface));
+    --color-brand-200: color-mix(in srgb, var(--primary) 22%, var(--surface));
+    --color-brand-300: color-mix(in srgb, var(--primary) 36%, var(--surface));
+    --color-brand-400: color-mix(in srgb, var(--primary) 55%, var(--surface));
+    --color-brand-500: color-mix(in srgb, var(--primary) 78%, var(--surface));
+    --color-brand-600: var(--primary);
+    --color-brand-700: var(--primary-hover);
+    --color-brand-800: color-mix(in srgb, var(--primary-hover) 85%, black);
+    --color-brand-900: color-mix(in srgb, var(--primary-hover) 70%, black);
+    --color-brand-950: color-mix(in srgb, var(--primary-hover) 50%, black);
+
+    /* ---------- Backgrounds ---------- */
+    --color-bg-primary: var(--surface); /* cards, sidebar, inputs, dialogs */
+    --color-bg-primary_alt: var(--surface);
+    --color-bg-primary_hover: var(--surface-muted);
+    --color-bg-secondary: var(--bg); /* the page behind everything */
+    --color-bg-secondary_alt: var(--bg);
+    --color-bg-secondary_hover: var(--surface-muted);
+    --color-bg-tertiary: var(--surface-muted);
+    --color-bg-quaternary: var(--border);
+    --color-bg-active: var(--surface-muted);
+
+    --color-bg-brand-primary: var(--primary-soft);
+    --color-bg-brand-primary_alt: var(--primary-soft);
+    --color-bg-brand-secondary: var(--primary-soft);
+    --color-bg-brand-solid: var(--primary);
+    --color-bg-brand-solid_hover: var(--primary-hover);
+
+    --color-bg-success-primary: var(--success-soft);
+    --color-bg-success-secondary: var(--success-soft);
+    --color-bg-success-solid: var(--success);
+    --color-bg-warning-primary: var(--warning-soft);
+    --color-bg-warning-secondary: var(--warning-soft);
+    --color-bg-warning-solid: var(--warning);
+    --color-bg-error-primary: var(--danger-soft);
+    --color-bg-error-secondary: var(--danger-soft);
+    --color-bg-error-solid: var(--danger);
+    --color-bg-error-solid_hover: color-mix(in srgb, var(--danger) 85%, black);
+
+    /* ---------- Text ---------- */
+    --color-text-primary: var(--ink); /* titles, body */
+    --color-text-secondary: var(--ink); /* labels, nav items */
+    --color-text-secondary_hover: var(--ink);
+    --color-text-tertiary: var(--ink-muted); /* descriptions, meta */
+    --color-text-tertiary_hover: var(--ink);
+    --color-text-quaternary: var(--ink-subtle);
+    --color-text-placeholder: var(--ink-subtle);
+    --color-text-primary_on-brand: var(--on-primary);
+    --color-text-secondary_on-brand: var(--on-primary);
+    --color-text-tertiary_on-brand: var(--on-primary);
+
+    --color-text-brand-primary: var(--primary-text);
+    --color-text-brand-secondary: var(--primary-text);
+    --color-text-brand-secondary_hover: var(--primary-hover);
+    --color-text-brand-tertiary: var(--primary-text);
+    --color-text-brand-tertiary_alt: var(--primary-text);
+
+    --color-text-success-primary: var(--success);
+    --color-text-warning-primary: var(--warning);
+    --color-text-error-primary: var(--danger);
+    --color-text-error-primary_hover: var(--danger);
+
+    /* ---------- Foreground (icons) ---------- */
+    --color-fg-primary: var(--ink);
+    --color-fg-secondary: var(--ink-muted);
+    --color-fg-secondary_hover: var(--ink);
+    --color-fg-tertiary: var(--ink-muted);
+    --color-fg-tertiary_hover: var(--ink);
+    --color-fg-quaternary: var(--ink-subtle); /* icons inside fields */
+    --color-fg-quaternary_hover: var(--ink-muted);
+
+    --color-fg-brand-primary: var(--primary-text);
+    --color-fg-brand-primary_alt: var(--primary-text);
+    --color-fg-brand-secondary: var(--primary-text);
+    --color-fg-brand-secondary_alt: var(--primary-text);
+    --color-fg-brand-secondary_hover: var(--primary-hover);
+
+    --color-fg-success-primary: var(--success);
+    --color-fg-success-secondary: var(--success);
+    --color-fg-warning-primary: var(--warning);
+    --color-fg-warning-secondary: var(--warning);
+    --color-fg-error-primary: var(--danger);
+    --color-fg-error-secondary: var(--danger);
+
+    /* ---------- Borders ---------- */
+    --color-border-primary: var(--border-strong); /* inputs, checkboxes */
+    --color-border-secondary: var(--border); /* card hairlines, dividers */
+    --color-border-secondary_alt: var(--border);
+    --color-border-tertiary: var(--border);
+    --color-border-brand: var(--primary);
+    --color-border-brand_alt: var(--primary-text);
+    --color-border-error: var(--danger);
+    --color-border-error_subtle: color-mix(in srgb, var(--danger) 45%, var(--surface));
+
+    /* Focus: a primary-text outline (design system rule). */
+    --color-focus-ring: var(--primary-text);
+    --color-focus-ring-error: var(--danger);
+
+    /* ---------- Shape ----------
+       Untitled UI uses rounded-lg on buttons/inputs, rounded-xl on cards and
+       rounded-2xl on modals; these become the design system's radius-md (12),
+       radius-lg (16) and radius-xl (20). */
+    --radius-md: var(--rds-radius-sm);
+    --radius-lg: var(--rds-radius-md);
+    --radius-xl: var(--rds-radius-lg);
+    --radius-2xl: var(--rds-radius-xl);
+
+    /* ---------- Shadows: barely there ----------
+       Cards (shadow-xs/sm) → shadow-sm, dropdowns (md/lg) → shadow-md,
+       modals (xl and up) → shadow-lg. */
+    --shadow-xs: var(--rds-shadow-sm);
+    --shadow-sm: var(--rds-shadow-sm);
+    --shadow-md: var(--rds-shadow-md);
+    --shadow-lg: var(--rds-shadow-md);
+    --shadow-xl: var(--rds-shadow-lg);
+    --shadow-2xl: var(--rds-shadow-lg);
+    --shadow-3xl: var(--rds-shadow-lg);
+
+    /* ---------- Type ---------- */
+    --font-body: var(--font-sans);
+    --font-display: var(--font-sans);
+}

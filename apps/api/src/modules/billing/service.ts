@@ -16,6 +16,7 @@ import { isPrismaUniqueConstraintError } from "../../utils/prisma-errors.js";
 import { OrderItemStatus, OrderStatus, PaymentStatus } from "../orders/constants.js";
 import { calculateOrderTotals, fromPaise, toPaise } from "../orders/pricing.js";
 import { recordGuestVisitInTx, reverseGuestLoyaltyInTx } from "../guests/loyalty.js";
+import { SERVICE_CHARGE_GST_RATE, readPosSettings } from "../pos/settings.js";
 import {
   BILLING_MANAGER_ROLES,
   BILLING_TRANSACTION_OPTIONS,
@@ -305,10 +306,43 @@ async function loadBillLines(tx: TransactionClient, billId: string) {
  * @returns The totals in paise and the GST breakdown by rate.
  */
 async function recalculateBill(tx: TransactionClient, billId: string) {
+  const result = await calculateBillTotals(tx, billId);
+
+  await tx.bill.update({
+    where: { id: billId },
+    data: {
+      subtotalPaise: result.subtotalPaise,
+      discountPaise: result.discountPaise,
+      discountAmountPaise: result.billDiscountPaise,
+      serviceChargePaise: result.serviceChargePaise,
+      taxPaise: result.taxPaise,
+      roundOffPaise: result.roundOffPaise,
+      totalPaise: result.totalPaise,
+    },
+  });
+
+  return result;
+}
+
+/**
+ * Calculates a bill's totals without saving them: subtotal, order and bill
+ * discounts (spread across lines), GST per line after discounts, the
+ * service charge with its GST, and rounding (unless the branch turned it off).
+ *
+ * @param tx - A Prisma client or transaction client.
+ * @param billId - The bill ID.
+ * @returns The totals in paise and the GST breakdown by rate.
+ */
+export async function calculateBillTotals(tx: TransactionClient, billId: string) {
   const bill = await tx.bill.findUniqueOrThrow({
     where: { id: billId },
-    select: { discountAmountPaise: true },
+    select: {
+      discountAmountPaise: true,
+      serviceChargeRate: true,
+      branch: { select: { settings: true } },
+    },
   });
+  const posSettings = readPosSettings(bill.branch.settings);
 
   const lines = await loadBillLines(tx, billId);
   const totals = calculateOrderTotals(
@@ -335,6 +369,27 @@ async function recalculateBill(tx: TransactionClient, billId: string) {
     breakdownByRate.set(line.gstRate, entry);
   }
 
+  // Service charge: a % of the bill after discounts, with its own GST.
+  const netSubtotalPaise = lines.reduce((sum, line) => sum + line.netPaise, 0);
+  const serviceChargeRate = bill.serviceChargeRate?.toNumber() ?? 0;
+  const serviceChargePaise =
+    serviceChargeRate > 0
+      ? Math.round(((netSubtotalPaise - totals.discount) * serviceChargeRate) / 100)
+      : 0;
+  const serviceChargeTaxPaise = Math.round((serviceChargePaise * SERVICE_CHARGE_GST_RATE) / 100);
+
+  if (serviceChargePaise > 0) {
+    const entry = breakdownByRate.get(SERVICE_CHARGE_GST_RATE) ?? { taxablePaise: 0, taxPaise: 0 };
+    entry.taxablePaise += serviceChargePaise;
+    entry.taxPaise += serviceChargeTaxPaise;
+    breakdownByRate.set(SERVICE_CHARGE_GST_RATE, entry);
+  }
+
+  const taxPaise = totals.tax + serviceChargeTaxPaise;
+  const grossPaise = netSubtotalPaise - totals.discount + serviceChargePaise + taxPaise;
+  // Round to the nearest rupee unless the branch turned rounding off.
+  const totalPaise = posSettings.roundOff ? Math.round(grossPaise / 100) * 100 : grossPaise;
+
   const taxBreakdown = [...breakdownByRate.entries()]
     .sort(([rateA], [rateB]) => rateA - rateB)
     .map(([rate, { taxablePaise, taxPaise }]) => {
@@ -345,27 +400,16 @@ async function recalculateBill(tx: TransactionClient, billId: string) {
 
   const result = {
     lineCount: lines.length,
-    netSubtotalPaise: lines.reduce((sum, line) => sum + line.netPaise, 0),
+    netSubtotalPaise,
     subtotalPaise,
     billDiscountPaise: totals.discount,
     discountPaise: orderDiscountPaise + totals.discount,
-    taxPaise: totals.tax,
-    roundOffPaise: totals.roundOff,
-    totalPaise: totals.total,
+    serviceChargePaise,
+    taxPaise,
+    roundOffPaise: totalPaise - grossPaise,
+    totalPaise,
     taxBreakdown,
   };
-
-  await tx.bill.update({
-    where: { id: billId },
-    data: {
-      subtotalPaise: result.subtotalPaise,
-      discountPaise: result.discountPaise,
-      discountAmountPaise: result.billDiscountPaise,
-      taxPaise: result.taxPaise,
-      roundOffPaise: result.roundOffPaise,
-      totalPaise: result.totalPaise,
-    },
-  });
 
   return result;
 }
@@ -628,6 +672,7 @@ async function settleBillInTx(tx: TransactionClient, billId: string): Promise<st
       taxPaise: totals.taxPaise,
       cgstPaise: totals.taxBreakdown.reduce((sum, entry) => sum + entry.cgstPaise, 0),
       sgstPaise: totals.taxBreakdown.reduce((sum, entry) => sum + entry.sgstPaise, 0),
+      serviceChargePaise: totals.serviceChargePaise,
       roundOffPaise: totals.roundOffPaise,
       totalPaise: totals.totalPaise,
       taxBreakdown: totals.taxBreakdown,
@@ -1018,6 +1063,7 @@ const invoiceSelect = {
   taxPaise: true,
   cgstPaise: true,
   sgstPaise: true,
+  serviceChargePaise: true,
   roundOffPaise: true,
   totalPaise: true,
   creditedPaise: true,
@@ -1052,6 +1098,8 @@ const billSelect = {
   status: true,
   subtotalPaise: true,
   discountPaise: true,
+  serviceChargeRate: true,
+  serviceChargePaise: true,
   taxPaise: true,
   roundOffPaise: true,
   totalPaise: true,
@@ -1119,11 +1167,14 @@ export async function getBillView(client: TransactionClient, billId: string) {
     discountApprovedBy,
     status,
     splitMode,
+    serviceChargeRate,
     ...billData
   } = bill;
 
   return {
     ...billData,
+    /** Service charge % on this bill, or null when none is charged. */
+    serviceChargeRate: serviceChargeRate?.toNumber() ?? null,
     tableName: table?.name ?? null,
     status: status.toLowerCase(),
     /** Set when the bill is split; see GET …/bills/:billId/split. */
@@ -1155,6 +1206,8 @@ export async function getBillView(client: TransactionClient, billId: string) {
         payment.tenderedPaise !== null ? payment.tenderedPaise - payment.amountPaise : null,
     })),
     invoice: invoice ? serializeInvoice(invoice) : null,
+    /** GST by rate (CGST/SGST): the invoice's once issued, else worked out now. */
+    taxBreakdown: invoice?.taxBreakdown ?? (await calculateBillTotals(client, bill.id)).taxBreakdown,
   };
 }
 
@@ -1318,6 +1371,66 @@ export async function applyBillDiscount(
       remainingPaise: view.remainingPaise,
     },
   };
+}
+
+/**
+ * Sets the bill's service charge (a % of the bill after discounts, with
+ * 5% GST on it) and recalculates the bill. A rate of 0 removes it. Only
+ * open bills that aren't split can change; the new total can't drop below
+ * what was already paid.
+ *
+ * @param actor - The user changing the bill.
+ * @param branchId - The branch ID.
+ * @param billId - The bill ID.
+ * @param ratePercent - The service charge in percent (0 to remove).
+ * @returns The bill's full view, or null if not found.
+ * @throws BillingServiceError If the bill can't be changed.
+ */
+export async function setBillServiceCharge(
+  actor: BillingActor,
+  branchId: string,
+  billId: string,
+  ratePercent: number,
+) {
+  const bill = await findBill(actor.organizationId, branchId, billId);
+
+  if (!bill) {
+    return null;
+  }
+
+  await runBillingTransaction(async (tx) => {
+    const current = await tx.bill.findUniqueOrThrow({
+      where: { id: bill.id },
+      select: { status: true, paidPaise: true, splitMode: true },
+    });
+
+    if (current.status !== BillStatus.OPEN) {
+      throw new BillingServiceError(BillingServiceErrorCode.BILL_NOT_OPEN, "Only an open bill can change");
+    }
+
+    if (current.splitMode) {
+      throw new BillingServiceError(
+        BillingServiceErrorCode.BILL_IS_SPLIT,
+        "Remove the split before changing the service charge",
+      );
+    }
+
+    await tx.bill.update({
+      where: { id: bill.id },
+      data: { serviceChargeRate: ratePercent > 0 ? ratePercent : null },
+    });
+
+    const totals = await recalculateBill(tx, bill.id);
+
+    if (totals.totalPaise < current.paidPaise) {
+      throw new BillingServiceError(
+        BillingServiceErrorCode.DISCOUNT_BELOW_PAID,
+        `The total can't go below the ${formatRupees(current.paidPaise)} already paid`,
+      );
+    }
+  });
+
+  return getBillView(prisma, bill.id);
 }
 
 /**

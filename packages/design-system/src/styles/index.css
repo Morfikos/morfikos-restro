@@ -1,0 +1,20 @@
+/* Restaurant Design System: everything the components need.
+   import "@morfikos/design-system/styles.css";
+
+   Dark mode: set data-theme="dark" on <html> (or any wrapper). */
+@import "./tokens.css";
+@import "./components.css";
+
+/* The original export set these on every element. They're scoped to the
+   design system's own elements here, with zero specificity (:where), so a
+   host app is unaffected and component styles still win. */
+:where([class^="rds-"], [class*=" rds-"]),
+:where([class^="rds-"], [class*=" rds-"])::before,
+:where([class^="rds-"], [class*=" rds-"])::after {
+  box-sizing: border-box;
+}
+
+:where(button[class^="rds-"], button[class*=" rds-"]) {
+  font: inherit;
+  color: inherit;
+}

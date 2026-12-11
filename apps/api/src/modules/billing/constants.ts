@@ -104,7 +104,7 @@ export const INVOICE_VIEW_ROLES: UserRole[] = ["owner", "manager", "staff"];
 export const BILLING_MANAGER_ROLES: UserRole[] = ["owner", "manager"];
 
 /** Settings for the transactions that change bills. */
-export const BILLING_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+export const BILLING_TRANSACTION_OPTIONS = { maxWait: 15_000, timeout: 60_000 };
 
 /** How often a transaction is retried after a numbering conflict. */
 export const MAX_NUMBERING_RETRIES = 3;

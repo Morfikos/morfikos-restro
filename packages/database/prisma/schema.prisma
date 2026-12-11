@@ -28,6 +28,8 @@ model User {
   passwordResetTokens         PasswordResetToken[]
   ordersCreated               Order[]              @relation("OrderCreatedBy")
   ordersCancelled             Order[]              @relation("OrderCancelledBy")
+  ordersReviewed              Order[]              @relation("OrderReviewedBy")
+  savedOrderViews             SavedOrderView[]
   orderItemsVoided            OrderItem[]          @relation("OrderItemVoidedBy")
   kotsCreated                 Kot[]                @relation("KotCreatedBy")
   paymentsReceived            BillPayment[]        @relation("BillPaymentReceivedBy")
@@ -271,16 +273,17 @@ model MembershipBranchRole {
 }
 
 model MenuCategory {
-  id             String       @id @default(uuid())
+  id             String             @id @default(uuid())
   organizationId String
   name           String
   description    String?
-  sortOrder      Int          @default(0)
-  isActive       Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @updatedAt
-  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sortOrder      Int                @default(0)
+  isActive       Boolean            @default(true)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  organization   Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   items          MenuItem[]
+  itemLinks      MenuItemCategory[]
 
   @@unique([organizationId, name])
   @@index([organizationId, isActive])
@@ -302,38 +305,77 @@ model Cuisine {
 }
 
 model MenuItem {
-  id                 String            @id @default(uuid())
+  id                 String             @id @default(uuid())
   organizationId     String
   categoryId         String
   name               String
+  /// Short code cashiers type to find the dish, e.g. "PT1". Unique in the organization.
+  code               String?            @db.VarChar(20)
   description        String?
-  gst                Decimal           @db.Decimal(5, 2)
+  gst                Decimal            @db.Decimal(5, 2)
   hsn                String
   isVeg              Boolean
-  allergens          String[]          @default([])
+  allergens          String[]           @default([])
   preparationTime    Int?
   imageUrl           String?
-  isJain             Boolean           @default(false)
-  isRecommended      Boolean           @default(false)
-  sortOrder          Int               @default(0)
-  kitchenStation     String            @default("hot_kitchen")
-  timingEnabled      Boolean           @default(false)
-  availableDays      String[]          @default(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
+  isJain             Boolean            @default(false)
+  /// Contains egg (shown with the egg marker; isVeg is false).
+  isEgg              Boolean            @default(false)
+  /// Every photo, first one is the primary (also kept in imageUrl).
+  imageUrls          String[]           @default([])
+  /// A combo or meal deal made of other dishes (see comboItems).
+  isCombo            Boolean            @default(false)
+  isRecommended      Boolean            @default(false)
+  sortOrder          Int                @default(0)
+  kitchenStation     String             @default("hot_kitchen")
+  timingEnabled      Boolean            @default(false)
+  availableDays      String[]           @default(["mon", "tue", "wed", "thu", "fri", "sat", "sun"])
   availableTimeStart String?
   availableTimeEnd   String?
-  isActive           Boolean           @default(true)
-  createdAt          DateTime          @default(now())
-  updatedAt          DateTime          @updatedAt
-  organization       Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  category           MenuCategory      @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+  isActive           Boolean            @default(true)
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  organization       Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  category           MenuCategory       @relation(fields: [categoryId], references: [id], onDelete: Cascade)
   branchItems        BranchMenuItem[]
   variants           MenuItemVariant[]
   addons             MenuItemAddon[]
+  categoryLinks      MenuItemCategory[]
+  comboItems         MenuComboItem[]    @relation("ComboParent")
+  includedInCombos   MenuComboItem[]    @relation("ComboChild")
   orderItems         OrderItem[]
   recipeLines        RecipeLine[]
 
   @@unique([categoryId, name])
+  @@unique([organizationId, code])
   @@index([organizationId, isActive])
+}
+
+/// Every category a dish shows under. MenuItem.categoryId stays the main one.
+model MenuItemCategory {
+  menuItemId String
+  categoryId String
+  createdAt  DateTime     @default(now())
+  menuItem   MenuItem     @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  category   MenuCategory @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, categoryId])
+  @@index([categoryId])
+}
+
+/// A dish inside a combo or meal deal.
+model MenuComboItem {
+  id        String   @id @default(uuid())
+  comboId   String
+  itemId    String
+  quantity  Int      @default(1)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  combo     MenuItem @relation("ComboParent", fields: [comboId], references: [id], onDelete: Cascade)
+  item      MenuItem @relation("ComboChild", fields: [itemId], references: [id], onDelete: Cascade)
+
+  @@unique([comboId, itemId])
+  @@index([itemId])
 }
 
 model MenuItemVariant {
@@ -375,6 +417,8 @@ model BranchMenuItem {
   price               Decimal   @db.Decimal(10, 2)
   costPrice           Decimal?  @db.Decimal(10, 2)
   comparePrice        Decimal?  @db.Decimal(10, 2)
+  /// Price on delivery apps, when it differs from the menu price.
+  deliveryPrice       Decimal?  @db.Decimal(10, 2)
   isAvailable         Boolean   @default(true)
   dineInAvailable     Boolean   @default(true)
   parcelAvailable     Boolean   @default(true)
@@ -599,6 +643,11 @@ model Order {
 
   /// Set when this order was merged into another one (it is then cancelled).
   mergedIntoId String?
+
+  /// Set when a manager marks the order as reviewed in Order history.
+  reviewedAt   DateTime?
+  reviewedById String?
+  reviewedBy   User?     @relation("OrderReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   mergedAt     DateTime?
 
   @@unique([branchId, orderNumber])
@@ -729,6 +778,10 @@ model Bill {
   discountPaise        Int                  @default(0)
   taxPaise             Int                  @default(0)
   roundOffPaise        Int                  @default(0)
+  /// Service charge in percent of the bill after discounts (dine-in); null when not charged.
+  serviceChargeRate    Decimal?             @db.Decimal(5, 2)
+  /// Service charge amount, before its GST.
+  serviceChargePaise   Int                  @default(0)
   totalPaise           Int                  @default(0)
   paidPaise            Int                  @default(0)
   discountType         DiscountType?
@@ -913,30 +966,32 @@ model Expense {
 }
 
 model Invoice {
-  id             String        @id @default(uuid())
-  organizationId String
-  branchId       String
-  billId         String        @unique
-  invoiceNumber  String
-  financialYear  String
-  businessDate   String
-  issuedAt       DateTime      @default(now())
-  gstin          String
-  subtotalPaise  Int
-  discountPaise  Int
-  taxPaise       Int
-  cgstPaise      Int
-  sgstPaise      Int
-  roundOffPaise  Int
-  totalPaise     Int
-  creditedPaise  Int           @default(0)
-  taxBreakdown   Json          @default("[]")
-  status         InvoiceStatus @default(ISSUED)
-  createdAt      DateTime      @default(now())
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  bill           Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
-  creditNotes    CreditNote[]
+  id                 String        @id @default(uuid())
+  organizationId     String
+  branchId           String
+  billId             String        @unique
+  invoiceNumber      String
+  financialYear      String
+  businessDate       String
+  issuedAt           DateTime      @default(now())
+  gstin              String
+  subtotalPaise      Int
+  discountPaise      Int
+  taxPaise           Int
+  cgstPaise          Int
+  sgstPaise          Int
+  roundOffPaise      Int
+  /// Service charge on the bill, before its GST.
+  serviceChargePaise Int           @default(0)
+  totalPaise         Int
+  creditedPaise      Int           @default(0)
+  taxBreakdown       Json          @default("[]")
+  status             InvoiceStatus @default(ISSUED)
+  createdAt          DateTime      @default(now())
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch             Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  bill               Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
+  creditNotes        CreditNote[]
 
   @@unique([branchId, invoiceNumber])
   @@index([branchId, businessDate])
@@ -1626,4 +1681,18 @@ model PaymentRequest {
   @@index([branchId, status])
   @@index([billId, status])
   @@index([utr])
+}
+
+/// A user's saved Order history filters (a "view" tab).
+model SavedOrderView {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  name           String
+  /// The filters: status, channel, payment, staff, table, amount, search…
+  filters        Json
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId])
 }

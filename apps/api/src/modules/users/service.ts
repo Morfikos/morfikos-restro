@@ -77,7 +77,6 @@ const memberSelect = {
       role: true,
       status: true,
       lastLoginAt: true,
-      createdAt: true,
     },
   },
   branchRoles: {
@@ -106,7 +105,6 @@ type Member = {
     role: UserRole;
     status: string;
     lastLoginAt: Date | null;
-    createdAt: Date;
   };
   branchRoles: {
     branchId: string | null;
