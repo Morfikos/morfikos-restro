@@ -8,6 +8,8 @@
 @import "@morfikos/design-system/styles.css";
 @import "@morfikos/design-system/tailwind.css";
 @import "@morfikos/design-system/untitled-bridge.css";
+/* The shared POS lives in a workspace package; let Tailwind see its classes. */
+@source "../../../../packages/pos/src";
 
 @plugin "@tailwindcss/typography";
 @plugin "tailwindcss-react-aria-components";

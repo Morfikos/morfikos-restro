@@ -83,7 +83,7 @@ export const MenuPage = () => {
         (item) =>
             (categoryTab === "all" || item.category.id === categoryTab) &&
             matchesFilter(item, filter) &&
-            (!query || item.name.toLowerCase().includes(query) || item.category.name.toLowerCase().includes(query)),
+            (!query || item.name.toLowerCase().includes(query) || item.category.name.toLowerCase().includes(query) || (item.code ?? "").toLowerCase().startsWith(query)),
     );
 
     const inStock = allItems.filter((item) => item.isActive && item.price !== null && item.isAvailable).length;
@@ -215,6 +215,7 @@ export const MenuPage = () => {
                         <DishCard
                             key={item.id}
                             name={item.name}
+                            code={item.code ?? undefined}
                             image={item.imageUrl ?? undefined}
                             imageAlt={item.name}
                             veg={item.isVeg ? "veg" : "non-veg"}

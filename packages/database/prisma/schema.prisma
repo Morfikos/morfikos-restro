@@ -306,6 +306,8 @@ model MenuItem {
   organizationId     String
   categoryId         String
   name               String
+  /// Short code cashiers type to find the dish, e.g. "PT1". Unique in the organization.
+  code               String?           @db.VarChar(20)
   description        String?
   gst                Decimal           @db.Decimal(5, 2)
   hsn                String
@@ -333,6 +335,7 @@ model MenuItem {
   recipeLines        RecipeLine[]
 
   @@unique([categoryId, name])
+  @@unique([organizationId, code])
   @@index([organizationId, isActive])
 }
 
@@ -729,6 +732,10 @@ model Bill {
   discountPaise        Int                  @default(0)
   taxPaise             Int                  @default(0)
   roundOffPaise        Int                  @default(0)
+  /// Service charge in percent of the bill after discounts (dine-in); null when not charged.
+  serviceChargeRate    Decimal?             @db.Decimal(5, 2)
+  /// Service charge amount, before its GST.
+  serviceChargePaise   Int                  @default(0)
   totalPaise           Int                  @default(0)
   paidPaise            Int                  @default(0)
   discountType         DiscountType?
@@ -913,30 +920,32 @@ model Expense {
 }
 
 model Invoice {
-  id             String        @id @default(uuid())
-  organizationId String
-  branchId       String
-  billId         String        @unique
-  invoiceNumber  String
-  financialYear  String
-  businessDate   String
-  issuedAt       DateTime      @default(now())
-  gstin          String
-  subtotalPaise  Int
-  discountPaise  Int
-  taxPaise       Int
-  cgstPaise      Int
-  sgstPaise      Int
-  roundOffPaise  Int
-  totalPaise     Int
-  creditedPaise  Int           @default(0)
-  taxBreakdown   Json          @default("[]")
-  status         InvoiceStatus @default(ISSUED)
-  createdAt      DateTime      @default(now())
-  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
-  branch         Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  bill           Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
-  creditNotes    CreditNote[]
+  id                 String        @id @default(uuid())
+  organizationId     String
+  branchId           String
+  billId             String        @unique
+  invoiceNumber      String
+  financialYear      String
+  businessDate       String
+  issuedAt           DateTime      @default(now())
+  gstin              String
+  subtotalPaise      Int
+  discountPaise      Int
+  taxPaise           Int
+  cgstPaise          Int
+  sgstPaise          Int
+  roundOffPaise      Int
+  /// Service charge on the bill, before its GST.
+  serviceChargePaise Int           @default(0)
+  totalPaise         Int
+  creditedPaise      Int           @default(0)
+  taxBreakdown       Json          @default("[]")
+  status             InvoiceStatus @default(ISSUED)
+  createdAt          DateTime      @default(now())
+  organization       Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch             Branch        @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  bill               Bill          @relation(fields: [billId], references: [id], onDelete: Cascade)
+  creditNotes        CreditNote[]
 
   @@unique([branchId, invoiceNumber])
   @@index([branchId, businessDate])

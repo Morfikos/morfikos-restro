@@ -136,6 +136,9 @@ importers:
       '@morfikos/database':
         specifier: workspace:*
         version: link:../../packages/database
+      '@morfikos/printer':
+        specifier: workspace:*
+        version: link:../../packages/printer
       '@morfikos/types':
         specifier: workspace:*
         version: link:../../packages/types
@@ -291,6 +294,9 @@ importers:
       '@morfikos/design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@morfikos/pos':
+        specifier: workspace:*
+        version: link:../../packages/pos
       '@react-aria/utils':
         specifier: ^3.34.1
         version: 3.34.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -406,6 +412,9 @@ importers:
       '@morfikos/design-system':
         specifier: workspace:*
         version: link:../../packages/design-system
+      '@morfikos/pos':
+        specifier: workspace:*
+        version: link:../../packages/pos
       '@react-aria/utils':
         specifier: ^3.34.1
         version: 3.34.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
@@ -607,6 +616,36 @@ importers:
       vite:
         specifier: ^8.3.1
         version: 8.3.8(@types/node@26.6.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
+
+  packages/pos:
+    devDependencies:
+      '@morfikos/design-system':
+        specifier: workspace:*
+        version: link:../design-system
+      '@tanstack/react-query':
+        specifier: ^5.90.2
+        version: 5.103.2(react@19.3.0)
+      '@types/react':
+        specifier: ^19.3.0
+        version: 19.3.0
+      '@types/react-dom':
+        specifier: ^19.3.0
+        version: 19.3.0(@types/react@19.3.0)
+      react:
+        specifier: ^19.3.0
+        version: 19.3.0
+      react-aria-components:
+        specifier: ^1.21.1
+        version: 1.22.1(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      react-dom:
+        specifier: ^19.3.0
+        version: 19.3.0(react@19.3.0)
+      react-router:
+        specifier: ^8.4.0
+        version: 8.5.2(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.0(react@19.3.0))(react@19.3.0)
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
 
   packages/printer: {}
 

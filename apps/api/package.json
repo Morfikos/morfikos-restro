@@ -16,6 +16,7 @@
     "@fastify/swagger-ui": "^5.2.6",
     "@morfikos/auth": "workspace:*",
     "@morfikos/database": "workspace:*",
+    "@morfikos/printer": "workspace:*",
     "@morfikos/types": "workspace:*",
     "@morfikos/validation": "workspace:*",
     "date-fns": "^4.4.0",

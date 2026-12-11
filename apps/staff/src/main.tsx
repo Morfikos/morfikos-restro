@@ -7,7 +7,7 @@ import { RequireAuth } from "@/features/auth/require-auth";
 import { StaffHomePage } from "@/features/home/staff-home-page";
 import { FloorPage } from "@/features/floor/floor-page";
 import { KitchenPage } from "@/features/kitchen/kitchen-page";
-import { PosPage } from "@/features/pos/pos-page";
+import { PosBillingRoute } from "@/features/pos/pos-billing-route";
 import { ShiftPage } from "@/features/shift/shift-page";
 import { StaffLayout } from "@/layouts/staff-layout";
 import { NotFound } from "@/pages/not-found";
@@ -39,7 +39,7 @@ createRoot(document.getElementById("root")!).render(
                             >
                                 <Route index element={<StaffHomePage />} />
                                 <Route path="kitchen" element={<KitchenPage />} />
-                                <Route path="pos" element={<PosPage />} />
+                                <Route path="pos" element={<PosBillingRoute />} />
                                 <Route path="floor" element={<FloorPage />} />
                                 <Route path="shift" element={<ShiftPage />} />
                             </Route>

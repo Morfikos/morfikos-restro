@@ -1005,6 +1005,8 @@ const orderDetailSelect = {
       status: true,
       voidReason: true,
       voidedAt: true,
+      /** When the kitchen marked the dish ready (null while cooking). */
+      kitchenReadyAt: true,
       kot: { select: { kotNumber: true } },
     },
   },
@@ -1348,6 +1350,7 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
         paidAt: true,
         table: { select: { id: true, name: true } },
         createdBy: { select: { id: true, name: true } },
+        bill: { select: { totalPaise: true, paidPaise: true } },
         _count: {
           select: { items: { where: { status: { not: OrderItemStatus.VOID } } } },
         },
@@ -1360,8 +1363,10 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
     total,
     limit: query.limit,
     offset: query.offset,
-    orders: orders.map(({ _count, totalAmount, amountPaid, ...order }) => ({
+    orders: orders.map(({ _count, totalAmount, amountPaid, bill, ...order }) => ({
       ...order,
+      /** The bill's final total (after bill discount and service charge), once billed. */
+      billTotalAmount: bill ? fromPaise(bill.totalPaise) : null,
       itemCount: _count.items,
       totalAmount: totalAmount.toNumber(),
       amountPaid: amountPaid.toNumber(),

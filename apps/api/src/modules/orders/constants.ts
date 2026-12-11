@@ -101,8 +101,12 @@ export const ORDER_TYPE_LABELS = {
   [OrderType.DELIVERY]: "delivery",
 } as const;
 
-/** Settings for the transactions that create or change orders. */
-export const ORDER_TRANSACTION_OPTIONS = { maxWait: 10_000, timeout: 20_000 };
+/**
+ * Settings for the transactions that create or change orders. An order with
+ * a KOT runs many queries; against a far-away database (~300 ms each) that
+ * took over 20 s, so the limit leaves room for it.
+ */
+export const ORDER_TRANSACTION_OPTIONS = { maxWait: 15_000, timeout: 60_000 };
 
 /** How often a transaction is retried after a numbering conflict. */
 export const MAX_NUMBERING_RETRIES = 3;

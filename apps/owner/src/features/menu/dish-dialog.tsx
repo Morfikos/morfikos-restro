@@ -24,6 +24,7 @@ interface DishDialogProps {
 /** The form's fields, as typed. */
 interface FormState {
     name: string;
+    code: string;
     description: string;
     categoryId: string;
     veg: "veg" | "non-veg";
@@ -47,6 +48,7 @@ interface FormState {
 function initialState(dish: MenuItem | null, categoryId: string): FormState {
     return {
         name: dish?.name ?? "",
+        code: dish?.code ?? "",
         description: dish?.description ?? "",
         categoryId: dish?.category.id ?? categoryId,
         veg: dish && !dish.isVeg ? "non-veg" : "veg",
@@ -93,6 +95,7 @@ export const DishDialog = ({ isOpen, onClose, dish, categories, defaultCategoryI
 
     const errors = {
         name: form.name.trim() ? undefined : "Enter the dish name",
+        code: form.code === "" || /^[A-Z0-9-]{1,12}$/.test(form.code) ? undefined : "Up to 12 letters, numbers or dashes",
         categoryId: form.categoryId ? undefined : "Pick a category",
         price: Number(form.price) > 0 || form.price === "0" ? undefined : "Enter the price",
         hsn: /^(\d{4}|\d{6}|\d{8})$/.test(form.hsn.trim()) ? undefined : "4, 6 or 8 digits",
@@ -124,6 +127,7 @@ export const DishDialog = ({ isOpen, onClose, dish, categories, defaultCategoryI
         onSave({
             dish: {
                 name: form.name.trim(),
+                code: form.code,
                 description: form.description.trim(),
                 categoryId: form.categoryId,
                 isVeg: form.veg === "veg",
@@ -195,7 +199,17 @@ export const DishDialog = ({ isOpen, onClose, dish, categories, defaultCategoryI
                     </div>
                 </div>
 
-                <TextField label="Dish name" required value={form.name} error={show(errors.name)} onChange={(event) => set("name", event.target.value)} placeholder="e.g. Paneer tikka" />
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_10rem]">
+                    <TextField label="Dish name" required value={form.name} error={show(errors.name)} onChange={(event) => set("name", event.target.value)} placeholder="e.g. Paneer tikka" />
+                    <TextField
+                        label="Code"
+                        hint="For POS search"
+                        placeholder="e.g. PT1"
+                        value={form.code}
+                        error={show(errors.code)}
+                        onChange={(event) => set("code", event.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, "").slice(0, 12))}
+                    />
+                </div>
 
                 <div className="grid gap-4 sm:grid-cols-2">
                     <Select

@@ -119,6 +119,13 @@ const imageUrlSchema = z.string().trim().pipe(z.url().max(2000));
 
 const kitchenStationSchema = z.enum(KITCHEN_STATIONS);
 
+/** Short dish code for quick POS search, e.g. "PT1" (stored upper-case). */
+const dishCodeSchema = z
+  .string()
+  .trim()
+  .toUpperCase()
+  .regex(/^[A-Z0-9-]{1,12}$/, "Code can have up to 12 letters, numbers or dashes");
+
 const availableDaysSchema = z
   .array(z.enum(WEEKDAYS))
   .min(1)
@@ -142,6 +149,7 @@ export const createMenuItemSchema = z
     organizationId: z.uuid(),
     categoryId: z.uuid(),
     name: menuNameSchema,
+    code: dishCodeSchema.optional(),
     description: menuDescriptionSchema.optional(),
     gst: gstSchema,
     hsn: hsnSchema,
@@ -177,6 +185,7 @@ export const updateMenuItemSchema = z
   .object({
     categoryId: z.uuid().optional(),
     name: menuNameSchema.optional(),
+    code: dishCodeSchema.nullable().optional(),
     description: menuDescriptionSchema.nullable().optional(),
     gst: gstSchema.optional(),
     hsn: hsnSchema.optional(),

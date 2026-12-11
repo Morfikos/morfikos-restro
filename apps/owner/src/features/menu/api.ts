@@ -16,6 +16,8 @@ export interface Category {
 export interface MenuItem {
     id: string;
     name: string;
+    /** Short code for POS search, e.g. "PT1". */
+    code: string | null;
     description: string | null;
     category: { id: string; name: string };
     gst: number;
@@ -88,6 +90,8 @@ export function useCategories() {
 /** Everything the dish form edits. */
 export interface DishInput {
     name: string;
+    /** Empty clears the code. */
+    code: string;
     description: string;
     categoryId: string;
     isVeg: boolean;
@@ -125,6 +129,7 @@ export function useMenuActions() {
             const { dish } = input;
             const details = {
                 name: dish.name,
+                ...(dish.code ? { code: dish.code } : input.dishId ? { code: null } : {}),
                 categoryId: dish.categoryId,
                 isVeg: dish.isVeg,
                 gst: dish.gst,

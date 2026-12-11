@@ -379,11 +379,23 @@ export async function deactivateCuisine(
 }
 
 /**
+ * Whether a unique-constraint error is about the dish code (not the name).
+ *
+ * @param error - The Prisma error.
+ * @returns True when the code is already taken.
+ */
+function isCodeConflict(error: unknown): boolean {
+  const target = (error as { meta?: { target?: unknown } }).meta?.target;
+  return Array.isArray(target) ? target.includes("code") : String(target ?? "").includes("code");
+}
+
+/**
  * Fields returned for menu items in API responses.
  */
 const menuItemSelect = {
   id: true,
   name: true,
+  code: true,
   description: true,
   category: { select: { id: true, name: true } },
   gst: true,
@@ -555,6 +567,7 @@ export async function createMenuItem(data: CreateMenuItemInput) {
         organizationId: data.organizationId,
         categoryId: data.categoryId,
         name: data.name,
+        code: data.code ?? null,
         description: data.description || null,
         gst: data.gst,
         hsn: data.hsn,
@@ -593,7 +606,9 @@ export async function createMenuItem(data: CreateMenuItemInput) {
     if (isPrismaUniqueConstraintError(error)) {
       throw new MenuServiceError(
         MenuServiceErrorCode.MENU_ITEM_NAME_CONFLICT,
-        "A menu item with this name already exists in this category",
+        isCodeConflict(error)
+          ? "Another dish already uses this code"
+          : "A menu item with this name already exists in this category",
       );
     }
 
@@ -672,6 +687,7 @@ export async function updateMenuItem(
       data: {
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
         ...(data.name !== undefined && { name: data.name }),
+        ...(data.code !== undefined && { code: data.code }),
         ...(data.description !== undefined && {
           description: data.description || null,
         }),
@@ -727,7 +743,9 @@ export async function updateMenuItem(
     if (isPrismaUniqueConstraintError(error)) {
       throw new MenuServiceError(
         MenuServiceErrorCode.MENU_ITEM_NAME_CONFLICT,
-        "A menu item with this name already exists in this category",
+        isCodeConflict(error)
+          ? "Another dish already uses this code"
+          : "A menu item with this name already exists in this category",
       );
     }
 
