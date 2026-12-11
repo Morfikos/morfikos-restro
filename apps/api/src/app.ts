@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import fastifyMultipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
+import { isApiDocsEnabled, registerApiDocs } from "./docs/swagger.js";
 import "@morfikos/auth";
 import "@morfikos/types";
 import "@morfikos/validation";
@@ -37,6 +38,11 @@ const webDistPath = fileURLToPath(
 export function buildApp() {
   const app = Fastify({ logger: true });
   const servesWeb = existsSync(webDistPath);
+
+  // Swagger UI at /docs. Registered before the routes so it sees all of them.
+  if (isApiDocsEnabled()) {
+    registerApiDocs(app);
+  }
 
   // Image uploads (one file per request) and serving of uploaded files.
   app.register(fastifyMultipart, {

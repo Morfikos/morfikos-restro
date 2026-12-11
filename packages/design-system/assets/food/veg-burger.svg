@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 240" width="400" height="240">
+  <rect width="400" height="240" fill="#fff4d6"></rect>
+  <circle cx="340" cy="200" r="90" fill="#ffe8a8"></circle>
+  <ellipse cx="200" cy="206" rx="130" ry="16" fill="#f0d79a"></ellipse>
+  <path d="M100 172h200a10 10 0 0 1 0 20H100a10 10 0 0 1 0-20z" fill="#e2a04a"></path>
+  <rect x="96" y="148" width="208" height="26" rx="13" fill="#8a4b25"></rect>
+  <path d="M92 146c12-12 24 6 36-4s24 8 36-2 24 8 36-2 24 8 36-2 24 8 36-2 24 6 36 4v8H92z" fill="#5fae4b"></path>
+  <rect x="104" y="132" width="192" height="14" rx="4" fill="#ffc72c"></rect>
+  <circle cx="150" cy="128" r="12" fill="#e85a3a"></circle><circle cx="200" cy="128" r="12" fill="#e85a3a"></circle><circle cx="250" cy="128" r="12" fill="#e85a3a"></circle>
+  <path d="M100 124c0-50 40-76 100-76s100 26 100 76z" fill="#e8a54b"></path>
+  <g fill="#fff3d6"><ellipse cx="160" cy="78" rx="5" ry="3"></ellipse><ellipse cx="200" cy="68" rx="5" ry="3"></ellipse><ellipse cx="236" cy="82" rx="5" ry="3"></ellipse><ellipse cx="182" cy="96" rx="5" ry="3"></ellipse><ellipse cx="222" cy="100" rx="5" ry="3"></ellipse></g>
+</svg>
