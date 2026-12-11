@@ -27,6 +27,7 @@ import { reportRoutes } from "./modules/reports/routes.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
 import { posRoutes } from "./modules/pos/routes.js";
 import { announceOrderChanges, liveOrderRoutes } from "./modules/live-orders/routes.js";
+import { orderHistoryRoutes } from "./modules/order-history/routes.js";
 import {
   MAX_IMAGE_BYTES,
   UPLOADS_URL_PREFIX,
@@ -83,6 +84,7 @@ export function buildApp() {
   app.register(paymentRoutes);
   app.register(posRoutes);
   app.register(liveOrderRoutes);
+  app.register(orderHistoryRoutes);
   app.get("/api/health", async () => {
     return { ok: true };
   });

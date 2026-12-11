@@ -28,6 +28,8 @@ model User {
   passwordResetTokens         PasswordResetToken[]
   ordersCreated               Order[]              @relation("OrderCreatedBy")
   ordersCancelled             Order[]              @relation("OrderCancelledBy")
+  ordersReviewed              Order[]              @relation("OrderReviewedBy")
+  savedOrderViews             SavedOrderView[]
   orderItemsVoided            OrderItem[]          @relation("OrderItemVoidedBy")
   kotsCreated                 Kot[]                @relation("KotCreatedBy")
   paymentsReceived            BillPayment[]        @relation("BillPaymentReceivedBy")
@@ -602,6 +604,11 @@ model Order {
 
   /// Set when this order was merged into another one (it is then cancelled).
   mergedIntoId String?
+
+  /// Set when a manager marks the order as reviewed in Order history.
+  reviewedAt   DateTime?
+  reviewedById String?
+  reviewedBy   User?     @relation("OrderReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
   mergedAt     DateTime?
 
   @@unique([branchId, orderNumber])
@@ -1635,4 +1642,18 @@ model PaymentRequest {
   @@index([branchId, status])
   @@index([billId, status])
   @@index([utr])
+}
+
+/// A user's saved Order history filters (a "view" tab).
+model SavedOrderView {
+  id             String   @id @default(uuid())
+  organizationId String
+  userId         String
+  name           String
+  /// The filters: status, channel, payment, staff, table, amount, search…
+  filters        Json
+  createdAt      DateTime @default(now())
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, organizationId])
 }
