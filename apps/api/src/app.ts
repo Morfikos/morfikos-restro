@@ -26,6 +26,7 @@ import { qrRoutes } from "./modules/qr/routes.js";
 import { reportRoutes } from "./modules/reports/routes.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
 import { posRoutes } from "./modules/pos/routes.js";
+import { announceOrderChanges, liveOrderRoutes } from "./modules/live-orders/routes.js";
 import {
   MAX_IMAGE_BYTES,
   UPLOADS_URL_PREFIX,
@@ -57,6 +58,9 @@ export function buildApp() {
     decorateReply: false,
   });
 
+  // Live screens hear about every successful order/bill/kitchen change.
+  announceOrderChanges(app);
+
   app.register(organizationRoutes);
   app.register(authRoutes, {
     prefix: "/api/v1/auth",
@@ -78,6 +82,7 @@ export function buildApp() {
   app.register(reportRoutes);
   app.register(paymentRoutes);
   app.register(posRoutes);
+  app.register(liveOrderRoutes);
   app.get("/api/health", async () => {
     return { ok: true };
   });
