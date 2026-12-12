@@ -22,6 +22,18 @@
   --chart-1: #604be8; /* First data series. Charts use purple shades only. */
   --chart-2: #a99cf2; /* Second data series and comparisons (last week). */
   --chart-3: #d9d2fa; /* Third series and the 'others' slice. */
+  --map-floor: #f1e7d8; /* Floor map: wooden floor boards. */
+  --map-floor-line: #e6dac7; /* Floor map: gaps between floor boards. */
+  --map-wall: #4a453f; /* Floor map: outer walls and inner walls. */
+  --map-room: #ecebe8; /* Floor map: restrooms and other closed rooms. */
+  --map-wood: #9c7a57; /* Floor map: bar counter (light end of the wood). */
+  --map-wood-dark: #7d5f43; /* Floor map: bar counter (dark end of the wood). */
+  --map-stool: #c8a77f; /* Floor map: bar stools. */
+  --map-stool-edge: #9c8f7d; /* Floor map: bar stool rim. */
+  --map-plant: #5c9a5f; /* Floor map: plants. */
+  --map-plant-edge: #2f6b37; /* Floor map: plant rim. */
+  --map-window: #cfe5f3; /* Floor map: windows. */
+  --map-mat: #8a8277; /* Floor map: entrance door mat. */
   --rds-shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05); /* Cards and the selected tab. Barely there. */
   --rds-shadow-md: 0 8px 24px rgba(31, 27, 22, 0.08); /* Menus, dropdowns, date picker, toasts. */
   --rds-shadow-lg: 0 24px 48px rgba(31, 27, 22, 0.14); /* Dialogs. */
@@ -50,6 +62,18 @@
   --chart-1: #8b79ee;
   --chart-2: #5a4bb0;
   --chart-3: #3a3270;
+  --map-floor: #2a2620;
+  --map-floor-line: #332e27;
+  --map-wall: #0d0c10;
+  --map-room: #26252e;
+  --map-wood: #7a5c3f;
+  --map-wood-dark: #5e4630;
+  --map-stool: #9c7f5c;
+  --map-stool-edge: #6c6252;
+  --map-plant: #3f7a45;
+  --map-plant-edge: #22512a;
+  --map-window: #2b4252;
+  --map-mat: #4f4a44;
   --rds-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --rds-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
   --rds-shadow-lg: 0 24px 48px rgba(0, 0, 0, 0.6);

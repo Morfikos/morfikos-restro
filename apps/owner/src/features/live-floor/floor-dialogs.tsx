@@ -330,7 +330,7 @@ export const FloorsDialog = ({
                 {floors.length > 0 && (
                     <ul className="flex flex-col divide-y divide-secondary rounded-xl border border-secondary">
                         {floors.map((floor) => (
-                            <li key={floor.id} className="flex items-center gap-2 px-3 py-2.5">
+                            <li key={floor.id} className="flex items-center gap-3 px-4 py-3">
                                 {editing?.id === floor.id ? (
                                     <form
                                         className="flex flex-1 items-center gap-2"
@@ -355,12 +355,10 @@ export const FloorsDialog = ({
                                     </form>
                                 ) : (
                                     <>
-                                        <button type="button" className="flex flex-1 flex-col text-left" onClick={() => setEditing({ id: floor.id, name: floor.name })} title="Rename">
-                                            <span className="font-semibold text-primary hover:underline">{floor.name}</span>
-                                            <span className="text-xs text-tertiary">
-                                                {floor.tableCount} {floor.tableCount === 1 ? "table" : "tables"}
-                                            </span>
+                                        <button type="button" className="flex-1 text-left text-md font-semibold text-primary hover:underline" onClick={() => setEditing({ id: floor.id, name: floor.name })} title="Click to rename">
+                                            {floor.name}
                                         </button>
+                                        <Badge tone="neutral" size="sm">{`${floor.tableCount} ${floor.tableCount === 1 ? "table" : "tables"}`}</Badge>
                                         <Button
                                             size="sm"
                                             variant="ghost"
@@ -388,7 +386,7 @@ export const FloorsDialog = ({
                     }}
                 >
                     <div className="flex-1">
-                        <TextField label="New floor or area" placeholder="e.g. Terrace" value={name} onChange={(event) => setName(event.target.value)} />
+                        <TextField label="New floor or area" placeholder="e.g. Rooftop" value={name} onChange={(event) => setName(event.target.value)} />
                     </div>
                     <Button type="submit" variant="secondary" icon="plus" disabled={!name.trim()} loading={busy === "add"}>
                         Add

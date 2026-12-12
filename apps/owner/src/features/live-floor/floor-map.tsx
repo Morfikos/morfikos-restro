@@ -9,9 +9,9 @@ export const WAITER_DOTS = ["bg-brand-solid", "bg-success-solid", "bg-warning-so
 
 /** Table colours by status, from the design legend. */
 const TABLE_STYLE: Record<LiveTable["status"], { box: string; chairUsed: string }> = {
-    free: { box: "border-success-solid bg-primary", chairUsed: "bg-success-solid" },
-    eating: { box: "border-brand bg-brand-primary", chairUsed: "bg-brand-solid" },
-    bill_asked: { box: "border-warning-solid bg-warning-primary", chairUsed: "bg-warning-solid" },
+    free: { box: "border-fg-success-primary bg-primary", chairUsed: "bg-success-solid" },
+    eating: { box: "border-brand bg-primary", chairUsed: "bg-brand-solid" },
+    bill_asked: { box: "border-fg-warning-primary bg-primary", chairUsed: "bg-warning-solid" },
     reserved: { box: "border-fg-tertiary bg-primary", chairUsed: "bg-tertiary" },
     out_of_service: { box: "border-secondary bg-tertiary text-tertiary", chairUsed: "bg-quaternary" },
 };
@@ -25,8 +25,50 @@ const OBJECT_LABEL: Record<FloorObjectType, string> = {
     PILLAR: "",
     WALL: "",
     STAIRS: "STAIRS",
-    WINDOW: "WINDOW",
+    WINDOW: "",
+    PLANT: "",
+    STOOL: "",
     OTHER: "",
+};
+
+/**
+ * How each object is painted on the map, from the floor-map tokens
+ * (wood bar, tiled kitchen, plants, stools, door mat…).
+ *
+ * @param type - The object type.
+ * @param scale - Map scale, so patterns keep their size.
+ */
+const objectLook = (type: FloorObjectType, scale: number): React.CSSProperties => {
+    const wall = `${Math.max(3, 6 * scale)}px solid var(--map-wall)`;
+    switch (type) {
+        case "KITCHEN":
+            return {
+                borderLeft: wall,
+                borderBottom: wall,
+                backgroundColor: "var(--color-bg-primary)",
+                backgroundImage: "repeating-conic-gradient(var(--color-bg-tertiary) 0 25%, var(--color-bg-primary) 0 50%)",
+                backgroundSize: `${24 * scale}px ${24 * scale}px`,
+            };
+        case "WASHROOM":
+            return { borderLeft: wall, borderTop: wall, backgroundColor: "var(--map-room)" };
+        case "BAR_COUNTER":
+            return { backgroundImage: "linear-gradient(135deg, var(--map-wood), var(--map-wood-dark))" };
+        case "ENTRANCE":
+            return { backgroundImage: `repeating-linear-gradient(90deg, var(--map-mat) 0 ${3 * scale}px, var(--map-floor-line) ${3 * scale}px ${6 * scale}px)` };
+        case "PILLAR":
+        case "WALL":
+            return { backgroundColor: "var(--map-wall)" };
+        case "WINDOW":
+            return { backgroundColor: "var(--map-window)" };
+        case "PLANT":
+            return { backgroundColor: "var(--map-plant)", borderColor: "var(--map-plant-edge)" };
+        case "STOOL":
+            return { backgroundColor: "var(--map-stool)", borderColor: "var(--map-stool-edge)" };
+        case "STAIRS":
+            return { backgroundColor: "var(--map-room)", backgroundImage: `repeating-linear-gradient(0deg, var(--map-room) 0 ${10 * scale}px, var(--map-floor-line) ${10 * scale}px ${12 * scale}px)` };
+        default:
+            return {};
+    }
 };
 
 /** Objects the editor can add, with a starting size (floor units). */
@@ -36,6 +78,9 @@ export const ADDABLE_OBJECTS: { type: FloorObjectType; label: string; width: num
     { type: "WASHROOM", label: "Restrooms", width: 200, height: 110 },
     { type: "ENTRANCE", label: "Entrance", width: 160, height: 40 },
     { type: "PILLAR", label: "Pillar", width: 40, height: 40 },
+    { type: "PLANT", label: "Plant", width: 44, height: 44 },
+    { type: "STOOL", label: "Bar stool", width: 30, height: 30 },
+    { type: "WINDOW", label: "Window", width: 12, height: 260 },
     { type: "WALL", label: "Wall", width: 300, height: 16 },
 ];
 
@@ -75,6 +120,75 @@ export function placeTables(tables: LiveTable[], floor: { width: number; height:
     }
 
     return placements;
+}
+
+/**
+ * A ready-made café layout like the design: window on the left wall,
+ * kitchen top-right, bar with stools, restrooms bottom-right, entrance at
+ * the bottom, plants, and the tables arranged in rows in the dining area.
+ *
+ * @param floor - The floor (for its size).
+ * @param placements - Current table placements (sizes are kept).
+ * @returns Objects and new table placements, for the editor draft.
+ */
+export function cafeTemplate(floor: { width: number; height: number }, placements: Map<string, Placement>): { objects: FloorObject[]; placements: Map<string, Placement> } {
+    const W = floor.width;
+    const H = floor.height;
+    const box = (type: FloorObjectType, x: number, y: number, width: number, height: number): FloorObject => ({
+        type,
+        label: null,
+        positionX: Math.round(x * W),
+        positionY: Math.round(y * H),
+        width: Math.max(8, Math.round(width * W)),
+        height: Math.max(8, Math.round(height * H)),
+        rotation: 0,
+    });
+    const round = (type: FloorObjectType, x: number, y: number, size: number): FloorObject => ({
+        type,
+        label: null,
+        positionX: Math.round(x * W),
+        positionY: Math.round(y * H),
+        width: size,
+        height: size,
+        rotation: 0,
+    });
+    const plant = Math.round(Math.min(W, H) * 0.055);
+    const stool = Math.round(Math.min(W, H) * 0.038);
+
+    const objects: FloorObject[] = [
+        box("WINDOW", 0, 0.06, 0.008, 0.7),
+        box("KITCHEN", 0.79, 0, 0.21, 0.34),
+        box("BAR_COUNTER", 0.875, 0.42, 0.09, 0.4),
+        ...[0.45, 0.55, 0.65, 0.75].map((y) => round("STOOL", 0.815, y, stool)),
+        round("PLANT", 0.74, 0.4, plant),
+        round("PLANT", 0.24, 0.87, plant),
+        round("PLANT", 0.55, 0.87, plant),
+        round("PLANT", 0.7, 0.87, plant),
+        box("WALL", 0.79, 0.86, 0.008, 0.14),
+        box("WASHROOM", 0.798, 0.86, 0.202, 0.14),
+        box("ENTRANCE", 0.36, 0.93, 0.18, 0.07),
+    ];
+
+    // Tables: long and square ones first, round ones after, in rows.
+    const left = 0.07 * W;
+    const right = 0.72 * W;
+    const ordered = [...placements.values()].sort((a, b) => Number(a.shape === "ROUND") - Number(b.shape === "ROUND"));
+    const next = new Map<string, Placement>();
+    let x = left;
+    let y = 0.08 * H;
+    let rowHeight = 0;
+    for (const placement of ordered) {
+        if (x + placement.width > right && x > left) {
+            x = left;
+            y += rowHeight + 90;
+            rowHeight = 0;
+        }
+        next.set(placement.id, { ...placement, x: Math.round(x), y: Math.round(Math.min(y, H - placement.height - 20)) });
+        x += placement.width + 70;
+        rowHeight = Math.max(rowHeight, placement.height);
+    }
+
+    return { objects, placements: next };
 }
 
 /** Chairs around a table: where they sit and whether someone is in them. */
@@ -187,11 +301,19 @@ export const FloorMap = ({ floor, tables, waiterOrder, selectedId, onSelect, isD
     };
 
     return (
-        <div className="rounded-2xl bg-secondary-solid p-2.5 shadow-sm">
+        <div className="rounded-2xl p-2.5 shadow-sm" style={{ backgroundColor: "var(--map-wall)" }}>
             <div
                 ref={frameRef}
-                className={cx("relative w-full overflow-hidden rounded-lg bg-secondary", editing && "outline-2 outline-dashed outline-brand")}
-                style={{ height: floor.height * scale, backgroundImage: floor.backgroundImageUrl ? `url(${floor.backgroundImageUrl})` : undefined, backgroundSize: "cover" }}
+                className={cx("relative w-full overflow-hidden rounded-lg", editing && "outline-2 outline-dashed outline-brand")}
+                style={{
+                    height: floor.height * scale,
+                    backgroundColor: "var(--map-floor)",
+                    // A photo of the floor if there is one, otherwise wooden boards.
+                    backgroundImage: floor.backgroundImageUrl
+                        ? `url(${floor.backgroundImageUrl})`
+                        : `repeating-linear-gradient(90deg, var(--map-floor) 0 ${68 * scale}px, var(--map-floor-line) ${68 * scale}px ${72 * scale}px)`,
+                    backgroundSize: floor.backgroundImageUrl ? "cover" : undefined,
+                }}
                 onPointerMove={onMove}
                 onPointerUp={endDrag}
                 onPointerLeave={endDrag}
@@ -202,13 +324,12 @@ export const FloorMap = ({ floor, tables, waiterOrder, selectedId, onSelect, isD
                         key={object.id ?? `new-${index}`}
                         onPointerDown={(event) => startDrag(event, "object", index, object.positionX, object.positionY)}
                         className={cx(
-                            "absolute flex items-center justify-center overflow-hidden text-xs font-semibold tracking-wider text-secondary",
-                            object.type === "KITCHEN" && "border-2 border-primary bg-primary",
-                            object.type === "BAR_COUNTER" && "rounded-lg bg-quaternary",
-                            object.type === "WASHROOM" && "border-2 border-primary bg-tertiary",
-                            object.type === "ENTRANCE" && "rounded-sm bg-quaternary",
-                            (object.type === "PILLAR" || object.type === "WALL") && "rounded-sm bg-secondary-solid",
-                            !["KITCHEN", "BAR_COUNTER", "WASHROOM", "ENTRANCE", "PILLAR", "WALL"].includes(object.type) && "rounded-md border border-dashed border-primary",
+                            "absolute flex items-center justify-center text-xs font-bold tracking-wider text-secondary",
+                            object.type === "ENTRANCE" ? "overflow-visible rounded-t-md" : "overflow-hidden",
+                            object.type === "BAR_COUNTER" && "rounded-lg text-white shadow-sm",
+                            (object.type === "PILLAR" || object.type === "WALL" || object.type === "WINDOW") && "rounded-sm",
+                            (object.type === "PLANT" || object.type === "STOOL") && "rounded-full border-2 shadow-xs",
+                            object.type === "OTHER" && "rounded-md border border-dashed border-primary",
                             editing && "cursor-move",
                             editing && selectedObject === index && "ring-2 ring-brand",
                         )}
@@ -218,14 +339,14 @@ export const FloorMap = ({ floor, tables, waiterOrder, selectedId, onSelect, isD
                             width: object.width * scale,
                             height: object.height * scale,
                             transform: object.rotation ? `rotate(${object.rotation}deg)` : undefined,
-                            // Kitchen tiles: a checker pattern made from theme colours.
-                            ...(object.type === "KITCHEN" && {
-                                backgroundImage: "repeating-conic-gradient(var(--color-bg-tertiary) 0 25%, var(--color-bg-primary) 0 50%)",
-                                backgroundSize: `${24 * scale}px ${24 * scale}px`,
-                            }),
+                            ...objectLook(object.type, scale),
                         }}
                     >
-                        <span className={cx("rounded px-1", object.type === "KITCHEN" && "bg-primary")}>{object.label || OBJECT_LABEL[object.type]}</span>
+                        {object.type === "ENTRANCE" ? (
+                            <span className="absolute bottom-full mb-2 whitespace-nowrap">{object.label || OBJECT_LABEL.ENTRANCE}</span>
+                        ) : (
+                            <span className="px-1">{object.label || OBJECT_LABEL[object.type]}</span>
+                        )}
                     </div>
                 ))}
 
@@ -286,8 +407,11 @@ export const FloorMap = ({ floor, tables, waiterOrder, selectedId, onSelect, isD
 };
 
 /** The editor's toolbar: add objects, remove the selected one. */
-export const LayoutToolbar = ({ onAdd, canRemove, onRemove, onCancel, onSave, saving }: { onAdd: (type: FloorObjectType) => void; canRemove: boolean; onRemove: () => void; onCancel: () => void; onSave: () => void; saving: boolean }) => (
+export const LayoutToolbar = ({ onAdd, onTemplate, canRemove, onRemove, onCancel, onSave, saving }: { onAdd: (type: FloorObjectType) => void; onTemplate: () => void; canRemove: boolean; onRemove: () => void; onCancel: () => void; onSave: () => void; saving: boolean }) => (
     <div className="flex flex-wrap items-center gap-2 rounded-xl border border-brand bg-brand-primary p-3">
+        <Button size="sm" icon="layout" onClick={onTemplate}>
+            Café template
+        </Button>
         <span className="text-sm font-semibold text-brand-secondary">Drag tables and areas. Add:</span>
         {ADDABLE_OBJECTS.map((object) => (
             <Button key={object.type} size="sm" variant="secondary" icon="plus" onClick={() => onAdd(object.type)}>

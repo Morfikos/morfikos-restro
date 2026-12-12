@@ -32,7 +32,7 @@ export function rupees(value: number): string {
 export const FoodMarker = ({ item }: { item: Pick<MenuItem, "isVeg" | "isJain" | "isEgg"> }) => {
     const type = foodTypeOf(item);
     const label = { veg: "Veg", "non-veg": "Non-veg", egg: "Egg", jain: "Jain" }[type];
-    const tone = type === "non-veg" ? "border-error-solid text-fg-error-primary" : type === "egg" ? "border-warning-solid text-fg-warning-primary" : "border-success-solid text-fg-success-primary";
+    const tone = type === "non-veg" ? "border-fg-error-primary text-fg-error-primary" : type === "egg" ? "border-fg-warning-primary text-fg-warning-primary" : "border-fg-success-primary text-fg-success-primary";
 
     return (
         <span role="img" aria-label={label} title={label} className={cx("inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px]", tone)}>

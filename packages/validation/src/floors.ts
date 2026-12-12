@@ -13,6 +13,8 @@ export const FLOOR_OBJECT_TYPES = [
   "PILLAR",
   "STAIRS",
   "WINDOW",
+  "PLANT",
+  "STOOL",
   "OTHER",
 ] as const;
 

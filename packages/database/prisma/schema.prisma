@@ -456,6 +456,8 @@ enum FloorObjectType {
   PILLAR
   STAIRS
   WINDOW
+  PLANT
+  STOOL
   OTHER
 }
 

@@ -8,7 +8,7 @@ import { useAuthStore } from "@/stores/auth-store";
 import { cx } from "@/utils/cx";
 import { type FloorObject, type FloorObjectType, type LiveStatus, type LiveTable, type QrDesign, useLiveFloor, useLiveFloorActions, useQrDesign } from "./api";
 import { AddTablesDialog, FloorsDialog, ReserveDialog, SeatDialog, ShowQrDialog } from "./floor-dialogs";
-import { ADDABLE_OBJECTS, FloorMap, LayoutToolbar, type Placement, placeTables, WAITER_DOTS } from "./floor-map";
+import { ADDABLE_OBJECTS, cafeTemplate, FloorMap, LayoutToolbar, type Placement, placeTables, WAITER_DOTS } from "./floor-map";
 import { CARD_STATUS_LABEL, duration, rupees, STATUS_LABEL, STATUS_TONE, tableNote } from "./format";
 import { printStickers, QrDesignerTab, TablesQrTab } from "./qr-tabs";
 import { FloorNow, type TableAction, TablePanel } from "./table-panel";
@@ -21,9 +21,9 @@ const VIEW_KEY = "morfikos-floor-view";
 
 /** Legend chip colours (same as the map). */
 const LEGEND_SWATCH: Record<LiveStatus, string> = {
-    free: "border-success-solid bg-primary",
-    eating: "border-brand bg-brand-primary",
-    bill_asked: "border-warning-solid bg-warning-primary",
+    free: "border-fg-success-primary bg-primary",
+    eating: "border-brand bg-primary",
+    bill_asked: "border-fg-warning-primary bg-primary",
     reserved: "border-fg-tertiary bg-primary",
     out_of_service: "border-secondary bg-tertiary",
 };
@@ -385,6 +385,11 @@ export const LiveFloorPage = () => {
                     {editing && (
                         <LayoutToolbar
                             onAdd={addObject}
+                            onTemplate={() => {
+                                if (!draft || !floor) return;
+                                setDraft(cafeTemplate(floor, draft.placements));
+                                setSelectedObject(null);
+                            }}
                             canRemove={selectedObject !== null}
                             onRemove={() => {
                                 if (!draft || selectedObject === null) return;
@@ -406,6 +411,14 @@ export const LiveFloorPage = () => {
                                 <EmptyState icon="layout" title="No tables yet" description="Add your tables. Each gets its own QR code for ordering." actionLabel="Add tables" actionIcon="plus" onAction={() => setAddOpen(true)} variant="card" />
                             ) : view === "map" && floor && floorFilter !== "all" ? (
                                 <>
+                                    {!editing && floor.objects.length === 0 && (
+                                        <div className="flex flex-wrap items-center gap-3 rounded-xl border border-secondary bg-primary px-4 py-3">
+                                            <span className="flex-1 text-sm text-secondary">This floor has no kitchen, bar or walls yet. Start from the café template, then drag things to match your space.</span>
+                                            <Button size="sm" variant="secondary" icon="edit" onClick={startEditing}>
+                                                Set up the map
+                                            </Button>
+                                        </div>
+                                    )}
                                     <FloorMap
                                         floor={floor}
                                         tables={editing && draft ? data.tables.filter((table) => draft.placements.has(table.id)) : floorTables}

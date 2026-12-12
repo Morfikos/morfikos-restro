@@ -31,7 +31,7 @@ interface BranchMenu {
 /** The veg / non-veg / egg marker. */
 const Marker = ({ dish }: { dish: MenuDish }) => {
     const type = dish.isJain || dish.isVeg ? "veg" : dish.isEgg ? "egg" : "non-veg";
-    const tone = type === "non-veg" ? "border-error-solid text-fg-error-primary" : type === "egg" ? "border-warning-solid text-fg-warning-primary" : "border-success-solid text-fg-success-primary";
+    const tone = type === "non-veg" ? "border-fg-error-primary text-fg-error-primary" : type === "egg" ? "border-fg-warning-primary text-fg-warning-primary" : "border-fg-success-primary text-fg-success-primary";
 
     return (
         <span role="img" aria-label={type === "veg" ? "Veg" : type === "egg" ? "Egg" : "Non-veg"} className={cx("inline-flex size-4 shrink-0 items-center justify-center rounded-[3px] border-[1.5px]", tone)}>

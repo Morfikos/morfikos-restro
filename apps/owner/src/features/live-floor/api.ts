@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 
 export type LiveStatus = "free" | "eating" | "bill_asked" | "reserved" | "out_of_service";
 export type TableShape = "SQUARE" | "ROUND" | "RECTANGLE";
-export type FloorObjectType = "WALL" | "BAR_COUNTER" | "ENTRANCE" | "KITCHEN" | "WASHROOM" | "PILLAR" | "STAIRS" | "WINDOW" | "OTHER";
+export type FloorObjectType = "WALL" | "BAR_COUNTER" | "ENTRANCE" | "KITCHEN" | "WASHROOM" | "PILLAR" | "STAIRS" | "WINDOW" | "PLANT" | "STOOL" | "OTHER";
 
 /** A booking shown on a table. */
 export interface Reservation {
