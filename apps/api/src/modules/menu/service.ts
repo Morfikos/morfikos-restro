@@ -1274,11 +1274,52 @@ export async function getPublicMenu(qrCode: string) {
 
   const { branch } = table;
 
-  // A QR order is a dine-in order, so the item must be dine-in enabled.
+  return {
+    branch: { id: branch.id, name: branch.name },
+    table: { id: table.id, name: table.name },
+    categories: await buildPublicMenu(branch, true),
+  };
+}
+
+/**
+ * The menu of an active branch for the main menu QR (no table): every dish
+ * on the menu, priced and in stock at the branch, in any channel. Read-only.
+ *
+ * @param branchId - The branch.
+ * @returns The branch and its categorized dishes.
+ * @throws MenuServiceError If the branch or organization isn't active.
+ */
+export async function getPublicBranchMenu(branchId: string) {
+  const branch = await prisma.branch.findFirst({
+    where: { id: branchId, status: "active", organization: { status: "active" } },
+    select: { id: true, name: true, timezone: true, organizationId: true, organization: { select: { name: true } } },
+  });
+
+  if (!branch) {
+    throw new MenuServiceError(MenuServiceErrorCode.BRANCH_NOT_FOUND, "Menu not found");
+  }
+
+  return {
+    branch: { id: branch.id, name: branch.name },
+    restaurant: branch.organization.name,
+    categories: await buildPublicMenu(branch, false),
+  };
+}
+
+/**
+ * Builds the guest menu of a branch by category: active dishes priced and
+ * in stock at the branch (dine-in enabled when dineInOnly), within their
+ * timing window. Categories without dishes are left out.
+ *
+ * @param branch - The branch (id, organization and timezone).
+ * @param dineInOnly - Only dine-in dishes and portions (table QR).
+ * @returns The categories with their dishes.
+ */
+async function buildPublicMenu(branch: { id: string; organizationId: string; timezone: string }, dineInOnly: boolean) {
   const orderableItemWhere = {
     isActive: true,
     branchItems: {
-      some: { branchId: branch.id, isAvailable: true, dineInAvailable: true },
+      some: { branchId: branch.id, isAvailable: true, ...(dineInOnly && { dineInAvailable: true }) },
     },
   };
 
@@ -1305,7 +1346,7 @@ export async function getPublicMenu(qrCode: string) {
       select: { quantity: true, item: { select: { name: true } } },
     },
     variants: {
-      where: { dineInAvailable: true },
+      ...(dineInOnly && { where: { dineInAvailable: true } }),
       orderBy: { sortOrder: "asc" as const },
       select: { id: true, name: true, extraPrice: true },
     },
@@ -1397,11 +1438,7 @@ export async function getPublicMenu(qrCode: string) {
     })
     .filter((category) => category.items.length > 0);
 
-  return {
-    branch: { id: branch.id, name: branch.name },
-    table: { id: table.id, name: table.name },
-    categories: menuCategories,
-  };
+  return menuCategories;
 }
 
 /**

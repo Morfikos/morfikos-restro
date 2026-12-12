@@ -27,7 +27,7 @@ async function authenticateStream(request: FastifyRequest, reply: FastifyReply) 
 }
 
 /** Requests that change orders, bills, payments, QR orders or kitchen tickets. */
-const ORDER_CHANGE_PATHS = /^\/api\/v1\/(orders\b|branches\/[^/]+\/(bills|live-orders)\b|qr\/orders\b|kitchen\/tickets\b|payment-requests\b)/;
+const ORDER_CHANGE_PATHS = /^\/api\/v1\/(orders\b|tables\b|floors\b|branches\/[^/]+\/(bills|live-orders|live-floor|reservations)\b|qr\/(orders|sessions)\b|public\/t\/[^/]+\/session\b|public\/sessions\b|kitchen\/tickets\b|payment-requests\b)/;
 
 /**
  * Tells the branch's live screens that its orders changed, after any

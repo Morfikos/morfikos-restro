@@ -687,8 +687,14 @@ async function settleBillInTx(tx: TransactionClient, billId: string): Promise<st
 
   const orders = await tx.order.findMany({
     where: { billId: bill.id },
-    select: { id: true, totalAmount: true },
+    select: { id: true, totalAmount: true, tableId: true },
   });
+
+  // Paid: the table now needs cleaning before the next guests (live floor).
+  const paidTableIds = [...new Set(orders.map((order) => order.tableId).filter((id): id is string => Boolean(id)))];
+  if (paidTableIds.length > 0) {
+    await tx.diningTable.updateMany({ where: { id: { in: paidTableIds } }, data: { cleaningNeededAt: now } });
+  }
 
   for (const order of orders) {
     await tx.order.update({

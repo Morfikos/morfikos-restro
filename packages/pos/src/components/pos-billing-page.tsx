@@ -307,6 +307,8 @@ export const PosBillingPage = () => {
             result = await actions.createOrder({
                 orderType,
                 tableId: orderType === "DINE_IN" && tableId !== COUNTER ? tableId : undefined,
+                // Guests seated from the live floor (?guests=).
+                guestCount: Number(params.get("guests")) || undefined,
                 customerName: customerName.trim() || undefined,
                 customerPhone,
                 note: orderNote.trim() || undefined,

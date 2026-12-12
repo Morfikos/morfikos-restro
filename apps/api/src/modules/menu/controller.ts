@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 
 import type { UserRole } from "@morfikos/auth";
 
@@ -25,6 +26,7 @@ import {
   deactivateCategory,
   deactivateCuisine,
   getMenuItem,
+  getPublicBranchMenu,
   getPublicMenu,
   isMenuServiceError,
   listCategories,
@@ -44,6 +46,7 @@ import { ErrorCode } from "../../utils/error-codes.js";
 import { getAuthContext, getOrganizationId, hasRole } from "../../utils/auth-helpers.js";
 
 import { MAX_IMAGE_BYTES, detectImageType } from "../../utils/storage.js";
+import { recordQrScan } from "../live-floor/service.js";
 
 type MenuIdRequest = FastifyRequest<{
   Params: { id: string };
@@ -1232,3 +1235,29 @@ export async function getPublicMenuController(
     return sendUnexpectedError(request, reply, error, "Failed to get public menu");
   }
 }
+
+/**
+ * The read-only menu of a branch, opened by its main menu QR. Public.
+ * Each visit counts as a main QR scan on the live floor.
+ *
+ * @param request - Params: branchId.
+ * @param reply - The Fastify reply instance.
+ * @returns The branch menu or an error response.
+ */
+export async function getPublicBranchMenuController(request: FastifyRequest<{ Params: { branchId: string } }>, reply: FastifyReply) {
+  const parsed = branchIdParamsSchema.safeParse(request.params);
+
+  if (!parsed.success) {
+    return sendError(reply, 400, "Invalid menu link", ErrorCode.VALIDATION_ERROR);
+  }
+
+  try {
+    const menu = await getPublicBranchMenu(parsed.data.branchId);
+    recordQrScan(parsed.data.branchId, null);
+    return sendSuccess(reply, 200, "Menu retrieved successfully", menu);
+  } catch (error: unknown) {
+    return handleMenuServiceError(error, reply) ?? sendUnexpectedError(request, reply, error, "Failed to get branch menu");
+  }
+}
+
+const branchIdParamsSchema = z.object({ branchId: z.uuid() });

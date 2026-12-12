@@ -16,6 +16,7 @@ import {
   upsertBranchMenuItemController,
   uploadMenuItemImageController,
   getPublicMenuController,
+  getPublicBranchMenuController,
 } from "./controller.js";
 import {
   bulkMenuItemsController,
@@ -137,6 +138,12 @@ export async function menuRoutes(app: FastifyInstance) {
    * GET /api/v1/public/t/:qrCode/menu
    */
   app.get<PublicMenuRoute>("/api/v1/public/t/:qrCode/menu", getPublicMenuController);
+
+  /**
+   * Retrieves a branch's read-only menu for its main menu QR. Public, no login.
+   * GET /api/v1/public/b/:branchId/menu
+   */
+  app.get<{ Params: { branchId: string } }>("/api/v1/public/b/:branchId/menu", getPublicBranchMenuController);
 
   /**
    * Saves the order categories are shown in.

@@ -271,6 +271,7 @@ export function usePosActions() {
         createOrder: async (input: {
             orderType: OrderType;
             tableId?: string;
+            guestCount?: number;
             customerName?: string;
             customerPhone?: string;
             note?: string;
@@ -284,6 +285,7 @@ export function usePosActions() {
                         branchId,
                         orderType: input.orderType,
                         ...(input.tableId && { tableId: input.tableId }),
+                        ...(input.tableId && input.guestCount && { guestCount: input.guestCount }),
                         ...(input.customerName && { customerName: input.customerName }),
                         ...(input.customerPhone && { customerPhone: input.customerPhone }),
                         ...(input.note && { note: input.note }),

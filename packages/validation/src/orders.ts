@@ -86,6 +86,8 @@ export const createOrderSchema = z
     orderType: z.enum(ORDER_TYPES).default("DINE_IN"),
     /** Omit for a counter / walk-in order. */
     tableId: z.uuid().optional(),
+    /** Guests seated at the table (covers). */
+    guestCount: z.number().int().min(1).max(100).optional(),
     customerName: customerNameSchema.optional(),
     customerPhone: customerPhoneSchema.optional(),
     note: noteSchema.optional(),

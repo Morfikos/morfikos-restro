@@ -58,6 +58,8 @@ model User {
   tableTransfers              TableTransfer[]      @relation("TableTransferCreatedBy")
   paymentRequestsConfirmed    PaymentRequest[]     @relation("PaymentRequestConfirmedBy")
   paymentRequestsCreated      PaymentRequest[]     @relation("PaymentRequestCreatedBy")
+  tablesServed                DiningTable[]        @relation("TableWaiter")
+  tableReservationsCreated    TableReservation[]   @relation("TableReservationCreatedBy")
 }
 
 model PasswordResetToken {
@@ -105,6 +107,7 @@ model Organization {
   stockMovements      StockMovement[]
   stockAlerts         StockAlert[]
   tableSessions       TableSession[]
+  tableReservations   TableReservation[]
   tableTransfers      TableTransfer[]
   paymentRequests     PaymentRequest[]
 }
@@ -156,8 +159,10 @@ model Branch {
   stockAlerts           StockAlert[]
   inventorySettings     InventorySettings?
 
-  tableSessions TableSession[]
-  qrSettings    QrSettings?
+  tableSessions     TableSession[]
+  tableReservations TableReservation[]
+  qrScans           QrScan[]
+  qrSettings        QrSettings?
 
   tableTransfers TableTransfer[]
 
@@ -464,26 +469,35 @@ enum LayoutImportStatus {
 }
 
 model DiningTable {
-  id        String     @id @default(uuid())
-  branchId  String
-  name      String
-  seats     Int        @default(2)
-  floorId   String?
-  positionX Float?
-  positionY Float?
-  width     Float      @default(80)
-  height    Float      @default(80)
-  rotation  Float      @default(0)
-  shape     TableShape @default(SQUARE)
-  sortOrder Int        @default(0)
-  qrCode    String     @unique @default(uuid())
-  isActive  Boolean    @default(true)
-  createdAt DateTime   @default(now())
-  updatedAt DateTime   @updatedAt
-  branch    Branch     @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  floor     Floor?     @relation(fields: [floorId], references: [id], onDelete: SetNull)
-  orders    Order[]
-  bills     Bill[]
+  id               String             @id @default(uuid())
+  branchId         String
+  name             String
+  seats            Int                @default(2)
+  floorId          String?
+  positionX        Float?
+  positionY        Float?
+  width            Float              @default(80)
+  height           Float              @default(80)
+  rotation         Float              @default(0)
+  shape            TableShape         @default(SQUARE)
+  sortOrder        Int                @default(0)
+  qrCode           String             @unique @default(uuid())
+  isActive         Boolean            @default(true)
+  /// Waiter who looks after this table (for "Rahul's tables").
+  waiterId         String?
+  /// Blocked: can't be seated or ordered at (broken, kept aside).
+  outOfService     Boolean            @default(false)
+  /// Set when the bill is paid; cleared by "Mark cleaned".
+  cleaningNeededAt DateTime?
+  createdAt        DateTime           @default(now())
+  updatedAt        DateTime           @updatedAt
+  branch           Branch             @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  floor            Floor?             @relation(fields: [floorId], references: [id], onDelete: SetNull)
+  waiter           User?              @relation("TableWaiter", fields: [waiterId], references: [id], onDelete: SetNull)
+  orders           Order[]
+  reservations     TableReservation[]
+  qrScans          QrScan[]
+  bills            Bill[]
 
   sessions TableSession[]
 
@@ -610,6 +624,8 @@ model Order {
   status         OrderStatus     @default(OPEN)
   paymentStatus  PaymentStatus   @default(UNPAID)
   tableId        String?
+  /// Guests at the table (covers), when known.
+  guestCount     Int?
   customerName   String?
   customerPhone  String?
   note           String?
@@ -1695,4 +1711,44 @@ model SavedOrderView {
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId, organizationId])
+}
+
+/// A table booking: who, when, how many. Shown on the live floor.
+model TableReservation {
+  id              String       @id @default(uuid())
+  organizationId  String
+  branchId        String
+  tableId         String?
+  guestName       String
+  guestPhone      String?
+  guests          Int          @default(2)
+  reservedFor     DateTime
+  durationMinutes Int          @default(90)
+  /// booked | seated | cancelled | no_show
+  status          String       @default("booked")
+  note            String?
+  createdById     String?
+  seatedAt        DateTime?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  branch          Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  table           DiningTable? @relation(fields: [tableId], references: [id], onDelete: SetNull)
+  createdBy       User?        @relation("TableReservationCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([branchId, reservedFor])
+  @@index([tableId, reservedFor])
+}
+
+/// One scan of a QR code: a table's, or the branch's main menu QR (no table).
+model QrScan {
+  id        String       @id @default(uuid())
+  branchId  String
+  tableId   String?
+  scannedAt DateTime     @default(now())
+  branch    Branch       @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  table     DiningTable? @relation(fields: [tableId], references: [id], onDelete: Cascade)
+
+  @@index([tableId, scannedAt])
+  @@index([branchId, scannedAt])
 }

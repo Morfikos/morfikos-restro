@@ -288,13 +288,20 @@ async function assertTableAvailable(
 ): Promise<void> {
   const table = await tx.diningTable.findFirst({
     where: { id: tableId, branchId, isActive: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, outOfService: true },
   });
 
   if (!table) {
     throw new OrderServiceError(
       OrderServiceErrorCode.TABLE_NOT_FOUND,
       "Active table not found in this branch",
+    );
+  }
+
+  if (table.outOfService) {
+    throw new OrderServiceError(
+      OrderServiceErrorCode.TABLE_NOT_FOUND,
+      `Table ${table.name} is out of service. Put it back in service on the live floor first.`,
     );
   }
 
@@ -1259,6 +1266,7 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
         businessDate,
         orderType: input.orderType,
         tableId: input.tableId ?? null,
+        guestCount: input.guestCount ?? null,
         customerName: input.customerName ?? null,
         customerPhone: input.customerPhone ?? null,
         note: input.note ?? null,
@@ -1271,6 +1279,11 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
 
     await insertOrderLines(tx, order.id, lines);
     await recalculateOrderTotals(tx, order.id, { strictDiscount: true });
+
+    // Guests are seated, so the table no longer waits for cleaning.
+    if (input.tableId) {
+      await tx.diningTable.update({ where: { id: input.tableId }, data: { cleaningNeededAt: null } });
+    }
 
     const sendKot = input.action === PosAction.KOT || input.action === PosAction.KOT_BILL;
     const bill = input.action === PosAction.BILL || input.action === PosAction.KOT_BILL;

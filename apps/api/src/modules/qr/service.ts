@@ -14,6 +14,7 @@ import type {
 
 import { createOrFindGuest } from "../guests/service.js";
 import { publishKitchenEvent } from "../kitchen/events.js";
+import { recordQrScan } from "../live-floor/service.js";
 import { publishKotTicketsCreated } from "../kitchen/service.js";
 import { OrderStatus } from "../orders/constants.js";
 import { placeQrOrderInTx, runOrderTransaction } from "../orders/service.js";
@@ -668,6 +669,8 @@ async function buildSessionView(session: SessionRecord) {
  */
 export async function startTableSession(qrCode: string, input: StartTableSessionInput) {
   const table = await resolveTable(qrCode);
+  // Counts towards the table QR scans on the live floor.
+  recordQrScan(table.branch.id, table.id);
   const settings = await getSettings(prisma, table.branch.id);
 
   if (settings.requireGuestPhone && !input.phone) {

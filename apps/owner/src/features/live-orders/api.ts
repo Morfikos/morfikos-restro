@@ -78,7 +78,7 @@ export function useLiveBoard(branchId: string | null, live: boolean) {
  * @param branchId - The branch to listen to.
  * @returns Whether the stream is connected.
  */
-export function useLiveOrdersStream(branchId: string | null): boolean {
+export function useLiveOrdersStream(branchId: string | null, alsoRefresh: string[] = []): boolean {
     const queryClient = useQueryClient();
     const accessToken = useAuthStore((state) => state.accessToken);
     const [connected, setConnected] = useState(false);
@@ -97,6 +97,8 @@ export function useLiveOrdersStream(branchId: string | null): boolean {
                 void queryClient.invalidateQueries({ queryKey: ["live-orders", branchId] });
                 // The sidebar badge comes from the dashboard query.
                 void queryClient.invalidateQueries({ queryKey: ["dashboard", branchId] });
+                // Other live screens (e.g. the live floor) refresh on the same events.
+                for (const key of alsoRefresh) void queryClient.invalidateQueries({ queryKey: [key, branchId] });
             }, REFRESH_DEBOUNCE_MS);
         };
 
