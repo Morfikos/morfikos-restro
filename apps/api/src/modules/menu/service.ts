@@ -14,6 +14,10 @@ import type {
 import { MenuServiceErrorCode } from "@morfikos/auth";
 
 import { isPrismaUniqueConstraintError } from "../../utils/prisma-errors.js";
+import { deleteUpload, saveUpload } from "../../utils/storage.js";
+
+/** Folder under uploads/ for dish photos. */
+const MENU_IMAGE_FOLDER = "menu";
 
 const prisma = createPrismaClient();
 
@@ -375,11 +379,23 @@ export async function deactivateCuisine(
 }
 
 /**
+ * Whether a unique-constraint error is about the dish code (not the name).
+ *
+ * @param error - The Prisma error.
+ * @returns True when the code is already taken.
+ */
+function isCodeConflict(error: unknown): boolean {
+  const target = (error as { meta?: { target?: unknown } }).meta?.target;
+  return Array.isArray(target) ? target.includes("code") : String(target ?? "").includes("code");
+}
+
+/**
  * Fields returned for menu items in API responses.
  */
 const menuItemSelect = {
   id: true,
   name: true,
+  code: true,
   description: true,
   category: { select: { id: true, name: true } },
   gst: true,
@@ -551,6 +567,7 @@ export async function createMenuItem(data: CreateMenuItemInput) {
         organizationId: data.organizationId,
         categoryId: data.categoryId,
         name: data.name,
+        code: data.code ?? null,
         description: data.description || null,
         gst: data.gst,
         hsn: data.hsn,
@@ -589,7 +606,9 @@ export async function createMenuItem(data: CreateMenuItemInput) {
     if (isPrismaUniqueConstraintError(error)) {
       throw new MenuServiceError(
         MenuServiceErrorCode.MENU_ITEM_NAME_CONFLICT,
-        "A menu item with this name already exists in this category",
+        isCodeConflict(error)
+          ? "Another dish already uses this code"
+          : "A menu item with this name already exists in this category",
       );
     }
 
@@ -668,6 +687,7 @@ export async function updateMenuItem(
       data: {
         ...(data.categoryId !== undefined && { categoryId: data.categoryId }),
         ...(data.name !== undefined && { name: data.name }),
+        ...(data.code !== undefined && { code: data.code }),
         ...(data.description !== undefined && {
           description: data.description || null,
         }),
@@ -723,7 +743,9 @@ export async function updateMenuItem(
     if (isPrismaUniqueConstraintError(error)) {
       throw new MenuServiceError(
         MenuServiceErrorCode.MENU_ITEM_NAME_CONFLICT,
-        "A menu item with this name already exists in this category",
+        isCodeConflict(error)
+          ? "Another dish already uses this code"
+          : "A menu item with this name already exists in this category",
       );
     }
 
@@ -805,6 +827,41 @@ export async function listMenuItems(
       ),
     })),
   };
+}
+
+/**
+ * Saves an uploaded dish photo and makes it the menu item's image. The
+ * previous photo is deleted if it was an upload.
+ *
+ * @param id - The menu item ID.
+ * @param organizationId - The owning organization ID.
+ * @param image - The image file contents (already checked to be JPG/PNG/WebP).
+ * @param extension - The file extension for the detected image type.
+ * @param includeCostPrice - Whether branch cost prices may be returned.
+ * @returns The updated menu item with branch prices, or null if not found.
+ */
+export async function setMenuItemImage(
+  id: string,
+  organizationId: string,
+  image: Buffer,
+  extension: string,
+  includeCostPrice: boolean,
+) {
+  const existing = await prisma.menuItem.findFirst({
+    where: { id, organizationId },
+    select: { id: true, imageUrl: true },
+  });
+
+  if (!existing) {
+    return null;
+  }
+
+  const imageUrl = await saveUpload(image, MENU_IMAGE_FOLDER, extension);
+
+  await prisma.menuItem.update({ where: { id: existing.id }, data: { imageUrl } });
+  await deleteUpload(existing.imageUrl);
+
+  return getMenuItem(id, organizationId, includeCostPrice);
 }
 
 /**

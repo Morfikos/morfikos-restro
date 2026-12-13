@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import fastifyMultipart from "@fastify/multipart";
 import fastifyStatic from "@fastify/static";
 import Fastify from "fastify";
+import { isApiDocsEnabled, registerApiDocs } from "./docs/swagger.js";
 import "@morfikos/auth";
 import "@morfikos/types";
 import "@morfikos/validation";
@@ -24,6 +25,7 @@ import { roleRoutes } from "./modules/roles/routes.js";
 import { qrRoutes } from "./modules/qr/routes.js";
 import { reportRoutes } from "./modules/reports/routes.js";
 import { paymentRoutes } from "./modules/payments/routes.js";
+import { posRoutes } from "./modules/pos/routes.js";
 import {
   MAX_IMAGE_BYTES,
   UPLOADS_URL_PREFIX,
@@ -37,6 +39,11 @@ const webDistPath = fileURLToPath(
 export function buildApp() {
   const app = Fastify({ logger: true });
   const servesWeb = existsSync(webDistPath);
+
+  // Swagger UI at /docs. Registered before the routes so it sees all of them.
+  if (isApiDocsEnabled()) {
+    registerApiDocs(app);
+  }
 
   // Image uploads (one file per request) and serving of uploaded files.
   app.register(fastifyMultipart, {
@@ -70,6 +77,7 @@ export function buildApp() {
   app.register(qrRoutes);
   app.register(reportRoutes);
   app.register(paymentRoutes);
+  app.register(posRoutes);
   app.get("/api/health", async () => {
     return { ok: true };
   });

@@ -29,6 +29,7 @@ import {
   listCategories,
   listCuisines,
   listMenuItems,
+  setMenuItemImage,
   updateCategory,
   updateCuisine,
   updateMenuItem,
@@ -40,6 +41,8 @@ import { sendError, sendSuccess } from "../../utils/response.js";
 import { ErrorCode } from "../../utils/error-codes.js";
 
 import { getAuthContext, getOrganizationId, hasRole } from "../../utils/auth-helpers.js";
+
+import { MAX_IMAGE_BYTES, detectImageType } from "../../utils/storage.js";
 
 type MenuIdRequest = FastifyRequest<{
   Params: { id: string };
@@ -1017,6 +1020,83 @@ export async function getMenuItemController(
     }
 
     return sendUnexpectedError(request, reply, error, "Failed to get menu item");
+  }
+}
+
+/**
+ * Uploads a dish photo (multipart/form-data, one JPG/PNG/WebP file up to
+ * 10 MB) and sets it as the menu item's image. Owners and managers only.
+ * To remove the photo, update the item with `imageUrl: null`.
+ *
+ * @param request - The incoming multipart request containing the image.
+ * @param reply - The Fastify reply instance.
+ * @returns The updated menu item or an error response.
+ */
+export async function uploadMenuItemImageController(
+  request: MenuIdRequest,
+  reply: FastifyReply,
+) {
+  const organizationId = authorizeMenuRequest(request, reply);
+
+  if (!organizationId) {
+    return reply;
+  }
+
+  const parsed = menuIdSchema.safeParse(request.params);
+
+  if (!parsed.success) {
+    return sendError(reply, 400, "Invalid menu item ID", ErrorCode.VALIDATION_ERROR);
+  }
+
+  if (!request.isMultipart()) {
+    return sendError(reply, 400, "Upload the image as multipart/form-data", ErrorCode.INVALID_IMAGE);
+  }
+
+  try {
+    let image: Buffer;
+
+    try {
+      const file = await request.file();
+
+      if (!file) {
+        return sendError(reply, 400, "An image file is required", ErrorCode.INVALID_IMAGE);
+      }
+
+      image = await file.toBuffer();
+    } catch (error: unknown) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "FST_REQ_FILE_TOO_LARGE") {
+        return sendError(
+          reply,
+          413,
+          `Image must be at most ${MAX_IMAGE_BYTES / (1024 * 1024)} MB`,
+          ErrorCode.IMAGE_TOO_LARGE,
+        );
+      }
+
+      throw error;
+    }
+
+    const imageType = detectImageType(image);
+
+    if (!imageType) {
+      return sendError(reply, 400, "The photo must be a JPG, PNG or WebP image", ErrorCode.INVALID_IMAGE);
+    }
+
+    const item = await setMenuItemImage(parsed.data.id, organizationId, image, imageType.extension, true);
+
+    if (!item) {
+      return sendError(reply, 404, "Menu item not found", ErrorCode.MENU_ITEM_NOT_FOUND);
+    }
+
+    return sendSuccess(reply, 200, "Menu item photo uploaded successfully", item);
+  } catch (error: unknown) {
+    const handled = handleMenuServiceError(error, reply);
+
+    if (handled) {
+      return handled;
+    }
+
+    return sendUnexpectedError(request, reply, error, "Failed to upload menu item photo");
   }
 }
 
