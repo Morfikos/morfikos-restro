@@ -1,4 +1,5 @@
 import type { FastifyReply, FastifyRequest } from "fastify";
+import { z } from "zod";
 
 import type { UserRole } from "@morfikos/auth";
 
@@ -7,6 +8,7 @@ import {
   createCategorySchema,
   createCuisineSchema,
   createMenuItemSchema,
+  deleteCategoryQuerySchema,
   listMenuItemsQuerySchema,
   listMenuQuerySchema,
   menuIdSchema,
@@ -24,11 +26,13 @@ import {
   deactivateCategory,
   deactivateCuisine,
   getMenuItem,
+  getPublicBranchMenu,
   getPublicMenu,
   isMenuServiceError,
   listCategories,
   listCuisines,
   listMenuItems,
+  setMenuItemImage,
   updateCategory,
   updateCuisine,
   updateMenuItem,
@@ -40,6 +44,9 @@ import { sendError, sendSuccess } from "../../utils/response.js";
 import { ErrorCode } from "../../utils/error-codes.js";
 
 import { getAuthContext, getOrganizationId, hasRole } from "../../utils/auth-helpers.js";
+
+import { MAX_IMAGE_BYTES, detectImageType } from "../../utils/storage.js";
+import { recordQrScan } from "../live-floor/service.js";
 
 type MenuIdRequest = FastifyRequest<{
   Params: { id: string };
@@ -54,7 +61,7 @@ type PublicMenuRequest = FastifyRequest<{
 }>;
 
 /** Roles allowed to create and change menu data. */
-const MENU_MANAGER_ROLES: UserRole[] = ["owner", "manager"];
+export const MENU_MANAGER_ROLES: UserRole[] = ["owner", "manager"];
 
 /** Roles allowed to read menu data inside the organization. */
 const MENU_READER_ROLES: UserRole[] = ["owner", "manager", "waiter", "staff"];
@@ -113,7 +120,7 @@ function sendMissingOrganization(reply: FastifyReply) {
  * @param logMessage - The message to log alongside the error.
  * @returns An internal server error response.
  */
-function sendUnexpectedError(
+export function sendUnexpectedError(
   request: FastifyRequest,
   reply: FastifyReply,
   error: unknown,
@@ -141,7 +148,7 @@ function sendUnexpectedError(
  * @param allowedRoles - Roles permitted to perform the action.
  * @returns The organization ID, or null after an error response was sent.
  */
-function authorizeMenuRequest(
+export function authorizeMenuRequest(
   request: FastifyRequest,
   reply: FastifyReply,
   allowedRoles: UserRole[] = MENU_MANAGER_ROLES,
@@ -175,7 +182,7 @@ function authorizeMenuRequest(
  * @param reply - The Fastify reply instance.
  * @returns An error response for known service errors, or null.
  */
-function handleMenuServiceError(
+export function handleMenuServiceError(
   error: unknown,
   reply: FastifyReply,
 ) {
@@ -263,6 +270,18 @@ function handleMenuServiceError(
         error.message,
         ErrorCode.VALIDATION_ERROR,
       );
+
+    case "CATEGORY_NOT_EMPTY":
+      return sendError(reply, 409, error.message, ErrorCode.CATEGORY_NOT_EMPTY);
+
+    case "INVALID_COMBO":
+      return sendError(reply, 400, error.message, ErrorCode.INVALID_COMBO);
+
+    case "INVALID_MENU_FILE":
+      return sendError(reply, 400, error.message, ErrorCode.INVALID_MENU_FILE);
+
+    case "PHOTO_SERVICE_UNAVAILABLE":
+      return sendError(reply, 502, error.message, ErrorCode.PHOTO_SERVICE_UNAVAILABLE);
 
     default:
       return null;
@@ -480,9 +499,11 @@ export async function deleteCategoryController(
   }
 
   try {
+    const permanent = deleteCategoryQuerySchema.safeParse(request.query).data?.permanent ?? false;
     const category = await deactivateCategory(
       parsed.data.id,
       organizationId,
+      permanent,
     );
 
     if (!category) {
@@ -497,7 +518,7 @@ export async function deleteCategoryController(
     return sendSuccess(
       reply,
       200,
-      "Category deactivated successfully",
+      permanent ? "Category deleted successfully" : "Category deactivated successfully",
       category,
     );
   } catch (error: unknown) {
@@ -1021,6 +1042,83 @@ export async function getMenuItemController(
 }
 
 /**
+ * Uploads a dish photo (multipart/form-data, one JPG/PNG/WebP file up to
+ * 10 MB) and sets it as the menu item's image. Owners and managers only.
+ * To remove the photo, update the item with `imageUrl: null`.
+ *
+ * @param request - The incoming multipart request containing the image.
+ * @param reply - The Fastify reply instance.
+ * @returns The updated menu item or an error response.
+ */
+export async function uploadMenuItemImageController(
+  request: MenuIdRequest,
+  reply: FastifyReply,
+) {
+  const organizationId = authorizeMenuRequest(request, reply);
+
+  if (!organizationId) {
+    return reply;
+  }
+
+  const parsed = menuIdSchema.safeParse(request.params);
+
+  if (!parsed.success) {
+    return sendError(reply, 400, "Invalid menu item ID", ErrorCode.VALIDATION_ERROR);
+  }
+
+  if (!request.isMultipart()) {
+    return sendError(reply, 400, "Upload the image as multipart/form-data", ErrorCode.INVALID_IMAGE);
+  }
+
+  try {
+    let image: Buffer;
+
+    try {
+      const file = await request.file();
+
+      if (!file) {
+        return sendError(reply, 400, "An image file is required", ErrorCode.INVALID_IMAGE);
+      }
+
+      image = await file.toBuffer();
+    } catch (error: unknown) {
+      if (typeof error === "object" && error !== null && "code" in error && error.code === "FST_REQ_FILE_TOO_LARGE") {
+        return sendError(
+          reply,
+          413,
+          `Image must be at most ${MAX_IMAGE_BYTES / (1024 * 1024)} MB`,
+          ErrorCode.IMAGE_TOO_LARGE,
+        );
+      }
+
+      throw error;
+    }
+
+    const imageType = detectImageType(image);
+
+    if (!imageType) {
+      return sendError(reply, 400, "The photo must be a JPG, PNG or WebP image", ErrorCode.INVALID_IMAGE);
+    }
+
+    const item = await setMenuItemImage(parsed.data.id, organizationId, image, imageType.extension, true);
+
+    if (!item) {
+      return sendError(reply, 404, "Menu item not found", ErrorCode.MENU_ITEM_NOT_FOUND);
+    }
+
+    return sendSuccess(reply, 200, "Menu item photo uploaded successfully", item);
+  } catch (error: unknown) {
+    const handled = handleMenuServiceError(error, reply);
+
+    if (handled) {
+      return handled;
+    }
+
+    return sendUnexpectedError(request, reply, error, "Failed to upload menu item photo");
+  }
+}
+
+/**
  * Sets the branch-specific price and availability of a menu item.
  * The user must have access to the branch.
  *
@@ -1137,3 +1235,29 @@ export async function getPublicMenuController(
     return sendUnexpectedError(request, reply, error, "Failed to get public menu");
   }
 }
+
+/**
+ * The read-only menu of a branch, opened by its main menu QR. Public.
+ * Each visit counts as a main QR scan on the live floor.
+ *
+ * @param request - Params: branchId.
+ * @param reply - The Fastify reply instance.
+ * @returns The branch menu or an error response.
+ */
+export async function getPublicBranchMenuController(request: FastifyRequest<{ Params: { branchId: string } }>, reply: FastifyReply) {
+  const parsed = branchIdParamsSchema.safeParse(request.params);
+
+  if (!parsed.success) {
+    return sendError(reply, 400, "Invalid menu link", ErrorCode.VALIDATION_ERROR);
+  }
+
+  try {
+    const menu = await getPublicBranchMenu(parsed.data.branchId);
+    recordQrScan(parsed.data.branchId, null);
+    return sendSuccess(reply, 200, "Menu retrieved successfully", menu);
+  } catch (error: unknown) {
+    return handleMenuServiceError(error, reply) ?? sendUnexpectedError(request, reply, error, "Failed to get branch menu");
+  }
+}
+
+const branchIdParamsSchema = z.object({ branchId: z.uuid() });

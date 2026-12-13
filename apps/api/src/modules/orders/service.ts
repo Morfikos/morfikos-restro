@@ -288,13 +288,20 @@ async function assertTableAvailable(
 ): Promise<void> {
   const table = await tx.diningTable.findFirst({
     where: { id: tableId, branchId, isActive: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, outOfService: true },
   });
 
   if (!table) {
     throw new OrderServiceError(
       OrderServiceErrorCode.TABLE_NOT_FOUND,
       "Active table not found in this branch",
+    );
+  }
+
+  if (table.outOfService) {
+    throw new OrderServiceError(
+      OrderServiceErrorCode.TABLE_NOT_FOUND,
+      `Table ${table.name} is out of service. Put it back in service on the live floor first.`,
     );
   }
 
@@ -1005,6 +1012,8 @@ const orderDetailSelect = {
       status: true,
       voidReason: true,
       voidedAt: true,
+      /** When the kitchen marked the dish ready (null while cooking). */
+      kitchenReadyAt: true,
       kot: { select: { kotNumber: true } },
     },
   },
@@ -1257,6 +1266,7 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
         businessDate,
         orderType: input.orderType,
         tableId: input.tableId ?? null,
+        guestCount: input.guestCount ?? null,
         customerName: input.customerName ?? null,
         customerPhone: input.customerPhone ?? null,
         note: input.note ?? null,
@@ -1269,6 +1279,11 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
 
     await insertOrderLines(tx, order.id, lines);
     await recalculateOrderTotals(tx, order.id, { strictDiscount: true });
+
+    // Guests are seated, so the table no longer waits for cleaning.
+    if (input.tableId) {
+      await tx.diningTable.update({ where: { id: input.tableId }, data: { cleaningNeededAt: null } });
+    }
 
     const sendKot = input.action === PosAction.KOT || input.action === PosAction.KOT_BILL;
     const bill = input.action === PosAction.BILL || input.action === PosAction.KOT_BILL;
@@ -1348,6 +1363,7 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
         paidAt: true,
         table: { select: { id: true, name: true } },
         createdBy: { select: { id: true, name: true } },
+        bill: { select: { totalPaise: true, paidPaise: true } },
         _count: {
           select: { items: { where: { status: { not: OrderItemStatus.VOID } } } },
         },
@@ -1360,8 +1376,10 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
     total,
     limit: query.limit,
     offset: query.offset,
-    orders: orders.map(({ _count, totalAmount, amountPaid, ...order }) => ({
+    orders: orders.map(({ _count, totalAmount, amountPaid, bill, ...order }) => ({
       ...order,
+      /** The bill's final total (after bill discount and service charge), once billed. */
+      billTotalAmount: bill ? fromPaise(bill.totalPaise) : null,
       itemCount: _count.items,
       totalAmount: totalAmount.toNumber(),
       amountPaid: amountPaid.toNumber(),

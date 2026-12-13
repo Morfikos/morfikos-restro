@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "turbo run dev --filter=@morfikos/web --filter=@morfikos/api",
+    "dev:owner": "turbo run dev --filter=@morfikos/owner --filter=@morfikos/api",
     "dev:frontend": "turbo run dev --filter=@morfikos/web",
     "dev:backend": "turbo run dev --filter=@morfikos/api",
     "dev:api": "turbo run dev --filter=@morfikos/api",
