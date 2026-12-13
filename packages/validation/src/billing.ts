@@ -114,6 +114,11 @@ export const recordBillPaymentSchema = z
     { message: "tenderedPaise must be at least the payment amount", path: ["tenderedPaise"] },
   );
 
+/** Sets the bill's service charge in percent; 0 removes it. */
+export const billServiceChargeSchema = z.object({
+  ratePercent: z.number().min(0).max(20),
+});
+
 export const settleBillSchema = z.object({
   /** Optional cross-check: the total the cashier collected. */
   totalPaymentPaise: paiseSchema.optional(),
