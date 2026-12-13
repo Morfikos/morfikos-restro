@@ -14,6 +14,7 @@ import {
   getMenuItemController,
   updateMenuItemController,
   upsertBranchMenuItemController,
+  uploadMenuItemImageController,
   getPublicMenuController,
 } from "./controller.js";
 
@@ -99,6 +100,12 @@ export async function menuRoutes(app: FastifyInstance) {
    * PUT /api/v1/menu/items/:id
    */
   app.put<MenuIdRoute>("/api/v1/menu/items/:id", { preHandler: authenticate }, updateMenuItemController);
+
+  /**
+   * Uploads the dish photo (multipart/form-data).
+   * POST /api/v1/menu/items/:id/image
+   */
+  app.post<MenuIdRoute>("/api/v1/menu/items/:id/image", { preHandler: authenticate }, uploadMenuItemImageController);
 
   /**
    * Sets a menu item's price and availability for a branch.

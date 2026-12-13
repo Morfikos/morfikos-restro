@@ -1,0 +1,5 @@
+/* Optional page defaults for an app built only with this design system.
+   Not imported by index.css, so it never restyles a host app's <body>. */
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font-sans); background: var(--bg); color: var(--ink); -webkit-font-smoothing: antialiased; }
+button { font: inherit; color: inherit; }
