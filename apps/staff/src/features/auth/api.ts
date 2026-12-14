@@ -71,3 +71,52 @@ export function useMe() {
         staleTime: 5 * 60_000,
     });
 }
+
+/**
+ * Signs in with phone and PIN. Signing in also clocks the person in.
+ *
+ * @param input - Phone (+91…), PIN and remember-me.
+ * @returns The tokens and user.
+ */
+export function pinLogin(input: { phone: string; pin: string; rememberMe: boolean }) {
+    return api<LoginResponse>("/auth/pin-login", { method: "POST", body: input, auth: false });
+}
+
+/** What an invite link shows: who it's for, where and as what. */
+export interface StaffInvite {
+    name: string;
+    restaurant: string;
+    role: string;
+    phone: string;
+    phoneHint: string | null;
+}
+
+/** Loads an invite from its link. */
+export function getInvite(token: string) {
+    return api<StaffInvite>(`/public/staff-invites/${encodeURIComponent(token)}`, { auth: false });
+}
+
+/** Sets the PIN from an invite link. */
+export function acceptInvite(token: string, pin: string) {
+    return api<{ phone: string | null; name: string }>(`/public/staff-invites/${encodeURIComponent(token)}`, { method: "POST", body: { pin, confirmPin: pin }, auth: false });
+}
+
+/** The phone and name of whoever signed in last on this device (for "Welcome back"). */
+const LAST_USER_KEY = "morfikos-staff-last-user";
+
+export function rememberStaffUser(user: { phone: string; name: string }) {
+    localStorage.setItem(LAST_USER_KEY, JSON.stringify(user));
+}
+
+export function lastStaffUser(): { phone: string; name: string } | null {
+    try {
+        const value = JSON.parse(localStorage.getItem(LAST_USER_KEY) ?? "null") as { phone?: string; name?: string } | null;
+        return value?.phone ? { phone: value.phone, name: value.name ?? "" } : null;
+    } catch {
+        return null;
+    }
+}
+
+export function forgetStaffUser() {
+    localStorage.removeItem(LAST_USER_KEY);
+}

@@ -31,6 +31,7 @@ import {
   PAYMENT_METHOD_FROM_API,
   PaymentMethod,
 } from "./constants.js";
+import { accessAllows, findPinApprover, getStaffAccess } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -447,16 +448,17 @@ async function findApproverByPin(
 }
 
 /**
- * Applies the discount approval rules. Owners and managers approve their
- * own discounts. Other staff may give up to their limit — the membership's
- * discount ceiling, else the branch's `discountApprovalAbove` setting, else
- * 10% — and need a manager's PIN above it.
+ * Applies the discount approval rules from Staff → Roles & limits. Owners
+ * approve their own discounts. Others may give discounts when their role
+ * allows it, up to the role's ₹ limit per bill (and their personal or the
+ * branch's % ceiling, when set); above that a manager's PIN is needed.
  *
  * @param tx - The transaction client.
  * @param actor - The user applying the discount.
  * @param branchSettings - The branch's settings JSON.
  * @param discountPercent - The discount as a percentage of the bill.
  * @param managerPin - The PIN entered, if any.
+ * @param amountPaise - The discount amount.
  * @returns The approving user's ID, or null when no approval was needed.
  * @throws BillingServiceError If approval is needed and the PIN is missing or wrong.
  */
@@ -466,8 +468,11 @@ async function resolveDiscountApproval(
   branchSettings: unknown,
   discountPercent: number,
   managerPin: string | undefined,
+  amountPaise: number,
 ): Promise<string | null> {
-  if (BILLING_MANAGER_ROLES.includes(actor.role)) {
+  const access = await getStaffAccess(actor);
+
+  if (access.isOwner) {
     return actor.userId;
   }
 
@@ -486,20 +491,29 @@ async function resolveDiscountApproval(
       ? branchSettings.discountApprovalAbove
       : null;
 
-  const limit = membership?.discountCeilingPct ?? branchLimit ?? DEFAULT_DISCOUNT_APPROVAL_PERCENT;
+  const allowed = accessAllows(access, "staff.money.discount");
+  const rupeeLimit = access.limits.discountLimitPaise;
+  const percentLimit = membership?.discountCeilingPct ?? (BILLING_MANAGER_ROLES.includes(actor.role) ? null : branchLimit);
+  const overRupees = rupeeLimit !== null && amountPaise > rupeeLimit;
+  const overPercent = percentLimit !== null && discountPercent > percentLimit;
 
-  if (discountPercent <= limit) {
-    return null;
+  if (allowed && !overRupees && !overPercent) {
+    return BILLING_MANAGER_ROLES.includes(actor.role) ? actor.userId : null;
   }
 
   if (!managerPin) {
     throw new BillingServiceError(
       BillingServiceErrorCode.MANAGER_APPROVAL_REQUIRED,
-      `Discounts above ${limit}% need a manager's PIN`,
+      !allowed
+        ? `Your role (${access.roleName}) can't give discounts. A manager's PIN is needed.`
+        : overRupees
+          ? `Discounts above ${formatRupees(rupeeLimit ?? 0)} need a manager's PIN`
+          : `Discounts above ${percentLimit}% need a manager's PIN`,
     );
   }
 
-  const approverId = await findApproverByPin(tx, actor.organizationId, managerPin);
+  const approverId = await findPinApprover(actor.organizationId, managerPin, "staff.money.discount");
+
 
   if (!approverId) {
     throw new BillingServiceError(
@@ -570,7 +584,7 @@ async function applyDiscountInTx(
   const discountPercent = netSubtotalPaise === 0 ? 0 : (amountPaise * 100) / netSubtotalPaise;
   const approvedById =
     amountPaise > 0
-      ? await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin)
+      ? await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin, amountPaise)
       : null;
   const hasDiscount = amountPaise > 0;
 
@@ -1650,12 +1664,12 @@ export async function createCreditNote(
   invoiceId: string,
   input: CreateCreditNoteInput,
 ) {
-  if (!BILLING_MANAGER_ROLES.includes(actor.role)) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.FORBIDDEN,
-      "Only an owner or manager can issue credit notes",
-    );
-  }
+  // Refunds: the role must allow them, up to its ₹ limit per bill; above
+  // that (or without the permission) a manager's PIN approves it.
+  const access = await getStaffAccess(actor);
+  const refundLimit = access.limits.refundLimitPaise;
+  const withinRole =
+    accessAllows(access, "staff.money.refund") && (refundLimit === null || input.amountPaise <= refundLimit);
 
   const invoice = await prisma.invoice.findFirst({
     where: { id: invoiceId, branchId, organizationId: actor.organizationId },
@@ -1673,18 +1687,23 @@ export async function createCreditNote(
     select: { pinHash: true },
   });
 
-  if (!membership?.pinHash) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.PIN_NOT_SET,
-      "Set your manager PIN first (POST /api/v1/auth/manager-pin)",
-    );
-  }
+  const ownPinMatches =
+    membership?.pinHash !== null && membership?.pinHash !== undefined && (await verifyPassword(input.managerPin, membership.pinHash));
 
-  if (!(await verifyPassword(input.managerPin, membership.pinHash))) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.INVALID_MANAGER_PIN,
-      "Invalid manager PIN",
-    );
+  if (!withinRole || !ownPinMatches) {
+    // Someone allowed to refund this much must enter their PIN.
+    const approverId = await findPinApprover(actor.organizationId, input.managerPin, "staff.money.refund");
+
+    if (!approverId) {
+      throw new BillingServiceError(
+        withinRole && !membership?.pinHash ? BillingServiceErrorCode.PIN_NOT_SET : BillingServiceErrorCode.INVALID_MANAGER_PIN,
+        withinRole
+          ? membership?.pinHash ? "Wrong PIN" : "Set your PIN first, or ask a manager to enter theirs"
+          : refundLimit !== null && accessAllows(access, "staff.money.refund")
+            ? `Refunds above ${formatRupees(refundLimit)} need a manager's PIN`
+            : `Your role (${access.roleName}) can't issue refunds. A manager's PIN is needed.`,
+      );
+    }
   }
 
   const creditNoteId = await runBillingTransaction(async (tx) => {

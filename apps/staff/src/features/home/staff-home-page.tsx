@@ -1,4 +1,5 @@
 import { Link } from "react-router";
+import { ClockCard } from "@/features/attendance/clock-card";
 import { useMe } from "@/features/auth/api";
 import { STAFF_NAV } from "@/layouts/nav-config";
 
@@ -13,6 +14,10 @@ export const StaffHomePage = () => {
         <div className="mx-auto max-w-5xl px-4 py-6">
             <h1 className="text-display-xs font-semibold text-primary">{firstName ? `Hi ${firstName}, ready for service?` : "Ready for service?"}</h1>
             <p className="mt-1 text-sm text-tertiary">Pick where you're working today.</p>
+
+            <div className="mt-6">
+                <ClockCard />
+            </div>
 
             <ul className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2">
                 {STAFF_NAV.filter((item) => item.href !== "/").map((item) => (

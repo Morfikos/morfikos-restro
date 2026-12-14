@@ -53,6 +53,7 @@ import {
 } from "../kitchen/service.js";
 import { createBillInTx, recordPaymentsInTx } from "../billing/service.js";
 import type { PaymentMethod } from "../billing/constants.js";
+import { accessAllows, assertStaffCan, currentShiftStart, findPinApprover, getStaffAccess } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -924,6 +925,34 @@ function assertManager(actor: OrderActor, message: string): void {
 }
 
 /**
+ * Decides whether this person may void an item already sent to the
+ * kitchen: their role allows it and they have voids left this shift, or a
+ * manager entered their PIN.
+ *
+ * @param actor - The person voiding.
+ * @param managerPin - A manager's PIN, if entered.
+ * @returns The approver's user ID, or an error to throw if a sent item is voided.
+ */
+async function resolveVoidApproval(actor: OrderActor, managerPin: string | undefined): Promise<string | Error> {
+  const access = await getStaffAccess(actor);
+  const limit = access.limits.voidsPerShift;
+  let reason: string | null = null;
+
+  if (!accessAllows(access, "staff.orders.void_after_kot")) {
+    reason = `Your role (${access.roleName}) can't void items after KOT. A manager's PIN is needed.`;
+  } else if (limit !== null) {
+    const since = await currentShiftStart(actor.userId);
+    const used = await prisma.orderItem.count({ where: { voidedById: actor.userId, voidedAt: { gte: since } } });
+    if (used >= limit) reason = `You've used your ${limit} ${limit === 1 ? "void" : "voids"} this shift. A manager's PIN is needed.`;
+  }
+
+  if (!reason) return actor.userId;
+  if (!managerPin) return new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, reason);
+  const approver = await findPinApprover(actor.organizationId, managerPin, "staff.orders.void_after_kot");
+  return approver ?? new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, "Wrong manager PIN");
+}
+
+/**
  * Extracts addon names from an order line's stored addons.
  *
  * @param addons - The stored addons JSON.
@@ -1238,6 +1267,7 @@ async function buildOrderWithKot(result: { orderId: string; kotId: string | null
  */
 export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
   assertBranchAccess(actor, input.branchId);
+  await assertStaffCan(actor, "staff.orders.take", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
 
   const result = await runOrderTransaction(async (tx) => {
     const branch = await getActiveBranch(tx, actor, input.branchId);
@@ -1489,6 +1519,8 @@ export async function addOrderItems(
   orderId: string,
   input: AddOrderItemsInput,
 ) {
+  await assertStaffCan(actor, "staff.orders.take", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
+
   const result = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(order, [OrderStatus.OPEN], "Items can only be added to open orders");
@@ -1630,6 +1662,10 @@ export async function removeOrderItem(
   itemId: string,
   input: RemoveOrderItemInput,
 ) {
+  // Voiding an item already sent to the kitchen needs the role's permission
+  // and a void left this shift, or a manager's PIN.
+  const voidApprover = await resolveVoidApproval(actor, input.managerPin);
+
   const affectedTicketId = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(order, [OrderStatus.OPEN], "Only open orders can be edited");
@@ -1656,10 +1692,9 @@ export async function removeOrderItem(
     if (item.status === OrderItemStatus.PENDING) {
       await tx.orderItem.delete({ where: { id: item.id } });
     } else {
-      assertManager(
-        actor,
-        "Only an owner or manager can void items already sent to the kitchen",
-      );
+      if (voidApprover instanceof Error) {
+        throw voidApprover;
+      }
 
       if (!input.reason) {
         throw new OrderServiceError(

@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
+import { InvitePage } from "@/features/auth/invite-page";
 import { LoginPage } from "@/features/auth/login-page";
 import { RequireAuth } from "@/features/auth/require-auth";
 import { StaffHomePage } from "@/features/home/staff-home-page";
@@ -30,6 +31,7 @@ createRoot(document.getElementById("root")!).render(
                     <RouteProvider>
                         <Routes>
                             <Route path="/login" element={<LoginPage />} />
+                            <Route path="/invite/:token" element={<InvitePage />} />
                             <Route
                                 element={
                                     <RequireAuth>

@@ -160,7 +160,8 @@ export function authorizeMenuRequest(
     return null;
   }
 
-  if (!hasRole(context, allowedRoles)) {
+  // A staff permission (Staff → Roles & limits) can allow non-managers too.
+  if (!hasRole(context, allowedRoles) && !request.staffGranted) {
     sendForbidden(reply);
     return null;
   }

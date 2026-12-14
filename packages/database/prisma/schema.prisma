@@ -60,6 +60,7 @@ model User {
   paymentRequestsCreated      PaymentRequest[]     @relation("PaymentRequestCreatedBy")
   tablesServed                DiningTable[]        @relation("TableWaiter")
   tableReservationsCreated    TableReservation[]   @relation("TableReservationCreatedBy")
+  staffAttendance             StaffAttendance[]    @relation("StaffAttendanceUser")
 }
 
 model PasswordResetToken {
@@ -168,6 +169,7 @@ model Branch {
 
   paymentSettings PaymentSettings?
   paymentRequests PaymentRequest[]
+  staffAttendance StaffAttendance[]
 
   @@index([organizationId])
   @@index([organizationId, status])
@@ -220,16 +222,38 @@ model Membership {
   employeeCode       String?
   deactivatedAt      DateTime?
   deactivationReason String?
+  /// Job role shown on the Staff page (Manager, Cashier, Waiter, Kitchen or a custom role).
+  staffRoleId        String?
+  /// Feature access for this person. Empty with featuresCustom=false means the role's defaults.
+  features           String[]               @default([])
+  featuresCustom     Boolean                @default(false)
+  /// Shift: preset name, start/end as HH:mm (branch time), expected hours and work days (1 = Mon … 7 = Sun).
+  shiftPreset        String?
+  shiftStart         String?
+  shiftEnd           String?
+  expectedHours      Float?
+  workDays           Int[]                  @default([])
+  /// Salary: monthly | daily | hourly, amount in paise, overtime none | 1x | 1.5x | 2x, paid by bank | cash | upi.
+  salaryType         String?
+  salaryPaise        Int?
+  overtimeRule       String?
+  payMethod          String?
+  /// Invite link to set a PIN (SHA-256 of the token).
+  inviteTokenHash    String?                @unique
+  inviteExpiresAt    DateTime?
+  invitedAt          DateTime?
   createdAt          DateTime               @default(now())
   updatedAt          DateTime               @updatedAt
   organization       Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   user               User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  staffRole          Role?                  @relation("MembershipStaffRole", fields: [staffRoleId], references: [id], onDelete: SetNull)
   branchRoles        MembershipBranchRole[]
 
   @@unique([organizationId, userId])
   @@unique([organizationId, employeeCode])
   @@index([userId])
   @@index([organizationId, status])
+  @@index([staffRoleId])
 }
 
 model Role {
@@ -237,11 +261,24 @@ model Role {
   organizationId String?
   name           String
   isSystem       Boolean                @default(false)
+  /// Staff roles: manager | cashier | waiter | kitchen, or null for a custom role.
+  key                 String?
+  /// Login role this job role signs in with (owner, manager, waiter, staff).
+  baseRole            UserRole?
+  description         String?
+  sortOrder           Int                    @default(0)
+  /// Limits per bill / per shift. Null = no limit.
+  discountLimitPaise  Int?
+  refundLimitPaise    Int?
+  voidsPerShift       Int?
+  drawerOpensPerShift Int?
   createdAt      DateTime               @default(now())
   updatedAt      DateTime               @updatedAt
   permissions    RolePermission[]
   branchRoles    MembershipBranchRole[]
+  staffMembers   Membership[]           @relation("MembershipStaffRole")
 
+  @@unique([organizationId, key])
   @@index([organizationId])
 }
 
@@ -748,6 +785,7 @@ model KitchenTicket {
   startedAt      DateTime?
   readyAt        DateTime?
   bumpedAt       DateTime?
+  bumpedById     String?
   lateNotifiedAt DateTime?
   createdAt      DateTime            @default(now())
   updatedAt      DateTime            @updatedAt
@@ -1753,4 +1791,49 @@ model QrScan {
 
   @@index([tableId, scannedAt])
   @@index([branchId, scannedAt])
+}
+
+/// One clock-in to clock-out stretch of a staff member at a branch.
+model StaffAttendance {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String
+  userId         String
+  /// Branch-local date (YYYY-MM-DD) of the clock-in.
+  businessDate   String
+  clockInAt      DateTime  @default(now())
+  clockOutAt     DateTime?
+  /// Finished breaks, in minutes, plus the start of the current break.
+  breakMinutes   Int       @default(0)
+  breakStartedAt DateTime?
+  /// Every break: [{ start, end }].
+  breaks         Json      @default("[]")
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  user           User      @relation("StaffAttendanceUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, businessDate])
+  @@index([userId, clockInAt])
+  @@index([organizationId, businessDate])
+}
+
+/// Audit log of changes to staff, roles, permissions, limits and cash-drawer openings.
+model StaffActivity {
+  id             String   @id @default(uuid())
+  organizationId String
+  branchId       String?
+  actorId        String?
+  actorName      String
+  targetUserId   String?
+  /// staff | role | permission | limit | security | cash
+  kind           String
+  message        String
+  meta           Json?
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId, createdAt])
+  @@index([targetUserId, createdAt])
+  @@index([actorId, createdAt])
+  @@index([organizationId, kind, createdAt])
 }

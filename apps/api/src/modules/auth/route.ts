@@ -5,6 +5,7 @@ import {
   forgotPasswordController,
   getCurrentUserController,
   loginController,
+  pinLoginController,
   logoutController,
   refreshController,
   resetPasswordController,
@@ -27,6 +28,9 @@ export async function authRoutes(app: FastifyInstance) {
 
   /** POST /api/v1/auth/login: log in with email and password. */
   app.post("/login", loginController);
+
+  /** POST /api/v1/auth/pin-login: staff log in with phone and PIN. */
+  app.post("/pin-login", pinLoginController);
 
   /** POST /api/v1/auth/refresh: rotate the refresh token. */
   app.post("/refresh", refreshController);

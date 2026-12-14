@@ -145,6 +145,8 @@ export const updateOrderItemSchema = z
 export const removeOrderItemSchema = z.object({
   /** Required when voiding an item that was already sent to the kitchen. */
   reason: z.string().trim().min(3).max(300).optional(),
+  /** A manager's PIN when the person can't void on their own. */
+  managerPin: z.string().regex(/^\d{4,6}$/).optional(),
 });
 
 export const billOrderSchema = z.object({

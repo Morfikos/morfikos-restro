@@ -255,6 +255,9 @@ function handleShiftServiceError(
     case "EXPENSE_ALREADY_VOID":
       return sendError(reply, 409, error.message, ErrorCode.EXPENSE_ALREADY_VOID);
 
+    case "FORBIDDEN":
+      return sendError(reply, 403, error.message, ErrorCode.FORBIDDEN);
+
     default:
       return null;
   }
@@ -318,7 +321,8 @@ export async function closeShiftController(
   request: ShiftRequest,
   reply: FastifyReply,
 ) {
-  const actor = authorizeShiftRequest(request, reply);
+  // Cashiers close their own shift when their role allows it (checked in the service).
+  const actor = authorizeShiftRequest(request, reply, SHIFT_VIEW_ROLES);
 
   if (!actor) {
     return reply;

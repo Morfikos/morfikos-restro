@@ -395,6 +395,7 @@ export async function bumpKitchenTicket(
   organizationId: string,
   branchIds: string[],
   input: BumpKitchenTicketInput,
+  bumpedById: string | null = null,
 ) {
   const ticket = await prisma.kitchenTicket.findFirst({
     where: { id: ticketId, branchId: { in: branchIds }, branch: { organizationId } },
@@ -480,7 +481,7 @@ export async function bumpKitchenTicket(
           status: nextStatus,
           ...(ticket.startedAt === null && { startedAt: now }),
           ...(nextStatus === KitchenTicketStatus.READY && { readyAt: now }),
-          ...(nextStatus === KitchenTicketStatus.SERVED && { bumpedAt: now }),
+          ...(nextStatus === KitchenTicketStatus.SERVED && { bumpedAt: now, bumpedById }),
         },
       });
 

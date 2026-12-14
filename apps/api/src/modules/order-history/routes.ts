@@ -10,6 +10,7 @@ import {
   orderHistorySummaryController,
   reviewOrdersController,
 } from "./controller.js";
+import { requireStaffPermission } from "../staff/guard.js";
 
 const BASE = "/api/v1/branches/:branchId/order-history";
 
@@ -41,7 +42,7 @@ export async function orderHistoryRoutes(app: FastifyInstance) {
    * Downloads the filtered (or selected) orders.
    * GET /api/v1/branches/:branchId/order-history/export?format=csv|excel&ids=&…filters
    */
-  app.get<HistoryRoute>(`${BASE}/export`, auth, exportOrderHistoryController);
+  app.get<HistoryRoute>(`${BASE}/export`, { preHandler: [authenticate, requireStaffPermission("staff.data.export")] }, exportOrderHistoryController);
 
   /**
    * Marks orders as reviewed.

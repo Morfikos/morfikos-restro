@@ -24,6 +24,7 @@ import {
   SHIFT_TRANSACTION_OPTIONS,
   ShiftStatus,
 } from "./constants.js";
+import { assertStaffCan } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -466,6 +467,8 @@ export async function closeShift(
   shiftId: string,
   input: CloseShiftInput,
 ) {
+  await assertStaffCan(actor, "staff.shift.close", (message) => new ShiftServiceError(ShiftServiceErrorCode.FORBIDDEN, message));
+
   const shift = await findVisibleShift(actor, shiftId);
 
   if (!shift) {

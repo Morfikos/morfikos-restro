@@ -820,7 +820,8 @@ export async function createCreditNoteController(
     request,
     reply,
     parsedParams.data.branchId,
-    BILLING_MANAGER_ROLES,
+    // Refunds follow the role's permission and limit (checked in the service).
+    BILLING_STAFF_ROLES,
   );
 
   if (!actor) {

@@ -25,6 +25,7 @@ import {
   type OrderActor,
   type TransactionClient,
 } from "./service.js";
+import { assertStaffCan } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -377,6 +378,7 @@ async function moveQrSessions(tx: TransactionClient, orderId: string, toTableId:
  * @throws OrderServiceError If the order can't move or the table is busy.
  */
 export async function transferOrder(actor: OrderActor, orderId: string, input: TransferOrderInput) {
+  await assertStaffCan(actor, "staff.tables.move_merge", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
   const result = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(order, [OrderStatus.OPEN, OrderStatus.BILLED], "Only open or billed orders can change table");
@@ -605,6 +607,7 @@ async function closeMergedOrder(
  * @throws OrderServiceError If either order can't be merged.
  */
 export async function mergeOrder(actor: OrderActor, orderId: string, input: MergeOrderInput) {
+  await assertStaffCan(actor, "staff.tables.move_merge", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
   const result = await runOrderTransaction(async (tx) => {
     const source = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(source, [OrderStatus.OPEN], "Only open orders can be merged");
@@ -675,6 +678,7 @@ export async function mergeOrder(actor: OrderActor, orderId: string, input: Merg
  * @throws OrderServiceError If an item or the target is invalid.
  */
 export async function moveOrderItems(actor: OrderActor, orderId: string, input: MoveOrderItemsInput) {
+  await assertStaffCan(actor, "staff.tables.move_merge", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
   const result = await runOrderTransaction(async (tx) => {
     const source = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(source, [OrderStatus.OPEN], "Items can only be moved from an open order");
