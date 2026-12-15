@@ -2,7 +2,6 @@ import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
-import { LoginPage } from "@/features/auth/login-page";
 import { RequireAuth } from "@/features/auth/require-auth";
 import { DashboardPage } from "@/features/dashboard/dashboard-page";
 import { LiveOrdersPage } from "@/features/live-orders/live-orders-page";
@@ -10,6 +9,9 @@ import { MenuPage } from "@/features/menu/menu-page";
 import { LiveFloorPage } from "@/features/live-floor/live-floor-page";
 import { StaffPage } from "@/features/staff/staff-page";
 import { OrderHistoryPage } from "@/features/order-history/order-history-page";
+import { PlansPage } from "@/features/onboarding/plans-page";
+import { SetupWizardPage } from "@/features/onboarding/setup-wizard-page";
+import { SignupPage } from "@/features/onboarding/signup-page";
 import { PosBillingRoute } from "@/features/pos/pos-billing-route";
 import { OwnerLayout } from "@/layouts/owner-layout";
 import { ComingSoon } from "@/pages/coming-soon";
@@ -52,7 +54,16 @@ createRoot(document.getElementById("root")!).render(
                 <BrowserRouter>
                     <RouteProvider>
                         <Routes>
-                            <Route path="/login" element={<LoginPage />} />
+                            <Route path="/login" element={<SignupPage key="in" initialMode="in" />} />
+                            <Route path="/signup" element={<SignupPage key="up" initialMode="up" />} />
+                            <Route
+                                path="/setup"
+                                element={
+                                    <RequireAuth>
+                                        <SetupWizardPage />
+                                    </RequireAuth>
+                                }
+                            />
                             <Route
                                 element={
                                     <RequireAuth>
@@ -67,6 +78,7 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="live-floor" element={<LiveFloorPage />} />
                                 <Route path="staff" element={<StaffPage />} />
                                 <Route path="pos-billing" element={<PosBillingRoute />} />
+                                <Route path="settings/plan" element={<PlansPage />} />
                                 {UPCOMING_PATHS.map((path) => (
                                     <Route key={path} path={path} element={<ComingSoon />} />
                                 ))}

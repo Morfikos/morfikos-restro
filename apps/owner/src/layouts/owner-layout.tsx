@@ -6,6 +6,7 @@ import { Avatar } from "@/components/base/avatar/avatar";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { logout, useMe } from "@/features/auth/api";
 import { useNavBadges } from "@/features/dashboard/api";
+import { TrialCard } from "@/features/onboarding/trial-card";
 import { useAuthStore } from "@/stores/auth-store";
 import { OWNER_NAV } from "./nav-config";
 
@@ -75,7 +76,7 @@ export const OwnerLayout = () => {
                                                 type="link"
                                                 href={item.href}
                                                 icon={item.icon}
-                                                current={pathname === item.href}
+                                                current={pathname === item.href || (item.href !== "/" && pathname.startsWith(`${item.href}/`))}
                                                 badge={count ? count : undefined}
                                             >
                                                 {item.label}
@@ -101,13 +102,18 @@ export const OwnerLayout = () => {
                 </ul>
             </nav>
 
-            <div className="sticky bottom-0 flex items-center gap-3 border-t border-secondary bg-primary px-4 py-3">
+            <div className="sticky bottom-0 bg-primary">
+                <div className="px-3 pb-3">
+                    <TrialCard isOwner={me?.user.role === "owner" || me?.user.role === "admin"} />
+                </div>
+            <div className="flex items-center gap-3 border-t border-secondary bg-primary px-4 py-3">
                 <Avatar size="sm" initials={initials(me?.user.name ?? "?")} />
                 <div className="min-w-0 flex-1">
                     <p className="truncate text-sm font-semibold text-primary">{me?.user.name ?? "…"}</p>
                     <p className="truncate text-xs text-tertiary capitalize">{me?.user.role ?? ""}</p>
                 </div>
                 <ButtonUtility size="xs" color="tertiary" tooltip="Sign out" icon={LogOut01} onPress={() => void logout()} />
+            </div>
             </div>
         </aside>
     );

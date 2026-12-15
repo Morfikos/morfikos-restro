@@ -19,6 +19,9 @@ model User {
   id                          String               @id @default(uuid())
   name                        String
   email                       String               @unique
+  /// Owner's mobile (E.164) for WhatsApp-code sign-in, and Google account ID.
+  phone                       String?              @unique
+  googleId                    String?              @unique
   passwordHash                String
   status                      String               @default("active")
   lastLoginAt                 DateTime?
@@ -78,15 +81,17 @@ model PasswordResetToken {
 model Organization {
   id                  String               @id @default(uuid())
   name                String
-  gstin               String               @unique
+  gstin               String?              @unique
   state               String
   city                String
   businessType        String
   phone               String
-  email               String               @unique
+  email               String?              @unique
   status              String               @default("active")
   createdAt           DateTime             @default(now())
   updatedAt           DateTime             @updatedAt
+  subscription        Subscription?
+  onboarding          Onboarding?
   branches            Branch[]
   staff               Staff[]
   memberships         Membership[]
@@ -131,6 +136,8 @@ model Branch {
   status                String                 @default("active")
   timezone              String
   city                  String
+  /// Area / locality shown on bills and the QR menu, e.g. "Indiranagar, Bengaluru".
+  area                  String?
   state                 String
   membershipBranchRoles MembershipBranchRole[]
   fssaiNo               String?
@@ -1836,4 +1843,84 @@ model StaffActivity {
   @@index([targetUserId, createdAt])
   @@index([actorId, createdAt])
   @@index([organizationId, kind, createdAt])
+}
+
+// ─── Owner sign-up, setup wizard and plans ───────────────────────────────
+
+/// A WhatsApp/SMS sign-in code, or a verified Google sign-in waiting for "About you".
+model LoginCode {
+  id              String    @id @default(uuid())
+  /// E.164 mobile the code was sent to (null for Google sign-ups).
+  phone           String?
+  email           String?
+  googleId        String?
+  googleName      String?
+  /// SHA-256 of the 6-digit code.
+  codeHash        String?
+  /// whatsapp | sms | dev | google
+  channel         String    @default("whatsapp")
+  attempts        Int       @default(0)
+  expiresAt       DateTime
+  verifiedAt      DateTime?
+  /// After verifying a new number: SHA-256 of the token that finishes sign-up.
+  signupTokenHash String?   @unique
+  usedAt          DateTime?
+  createdAt       DateTime  @default(now())
+
+  @@index([phone, createdAt])
+}
+
+/// The organization's free trial and Morfikos plan.
+model Subscription {
+  organizationId         String       @id
+  /// trialing | scheduled (plan picked, starts after the trial) | active | cancelled
+  status                 String       @default("trialing")
+  trialStartsAt          DateTime
+  trialEndsAt            DateTime
+  /// Answer to "How many outlets?" at sign-up: 1 | 2-3 | 4+
+  outletsHint            String?
+  /// starter | growth | pro
+  plan                   String?
+  /// monthly | yearly
+  cycle                  String?
+  /// upi | card
+  payMethod              String?
+  /// Price per period for all outlets, before GST.
+  amountPaise            Int?
+  gstPaise               Int?
+  outlets                Int          @default(1)
+  planStartsAt           DateTime?
+  currentPeriodEnd       DateTime?
+  razorpayPlanId         String?
+  razorpaySubscriptionId String?      @unique
+  razorpayPaymentId      String?
+  confirmedAt            DateTime?
+  cancelledAt            DateTime?
+  createdAt              DateTime     @default(now())
+  updatedAt              DateTime     @updatedAt
+  organization           Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// Progress through the 5-step setup wizard.
+model Onboarding {
+  organizationId String       @id
+  branchId       String?
+  /// Current step 1-5, 6 = done.
+  step           Int          @default(1)
+  completedSteps Int[]        @default([])
+  skippedSteps   Int[]        @default([])
+  /// upload | link | template | later
+  menuMethod     String?
+  menuFiles      String[]     @default([])
+  menuLink       String?
+  /// received | importing | added | later
+  menuStatus     String?
+  tablesCount    Int?
+  areas          String[]     @default([])
+  takeaway       Boolean      @default(true)
+  teamInvited    Int          @default(0)
+  finishedAt     DateTime?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }

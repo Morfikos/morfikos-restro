@@ -475,6 +475,45 @@ export class AuthService {
   }
 
   /**
+   * Signs a user in without a password, after another check proved who they
+   * are (a WhatsApp/SMS code or Google). Issues the same tokens as {@link login}.
+   *
+   * @param user - The user to sign in.
+   * @param rememberMe - Keep the refresh token for 30 days instead of 7.
+   * @returns Tokens and the user's organization and branch access.
+   */
+  async issueSession(user: { id: string; name: string; role: Role }, rememberMe = true) {
+    const accessContext = await getAccessContext(user.id);
+    const accessToken = await signAccessToken(user, accessContext);
+    const refreshToken = generateRefreshToken();
+    const refreshLifetimeDays = rememberMe ? REMEMBER_ME_REFRESH_TOKEN_EXPIRY_DAYS : REFRESH_TOKEN_EXPIRY_DAYS;
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+      prisma.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          expiresAt: new Date(Date.now() + refreshLifetimeDays * MS_PER_DAY),
+        },
+      }),
+    ]);
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        organizations: accessContext.organizations,
+        branches: accessContext.branchIds,
+      },
+    };
+  }
+
+  /**
    * Signs a staff member in with their phone number and PIN (staff app),
    * and clocks them in at their first outlet. Five wrong PINs lock the
    * number for 10 minutes.
