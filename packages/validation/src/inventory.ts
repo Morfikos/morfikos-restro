@@ -37,8 +37,14 @@ export const WASTAGE_REASONS = [
   "spilled",
   "overcooked",
   "staff_meal",
+  "dropped",
+  "returned",
+  "over_prepped",
   "other",
 ] as const;
+
+/** Where an ingredient is kept. */
+export const STORAGE_PLACES = ["fridge", "freezer", "dry"] as const;
 
 export const STOCK_ALERT_STATUSES = ["active", "acknowledged", "resolved"] as const;
 
@@ -153,6 +159,15 @@ export const stockAlertParamsSchema = z.object({
 const itemNameSchema = z.string().trim().min(1).max(100);
 const skuSchema = z.string().trim().min(1).max(50);
 
+/** Supplier, storage, shelf life, yield and in-house (Recipes & stock). */
+const itemDetailsShape = {
+  defaultSupplierId: z.uuid().nullable().optional(),
+  storage: z.enum(STORAGE_PLACES).optional(),
+  shelfLifeDays: z.number().int().min(1).max(3650).nullable().optional(),
+  yieldPercent: z.number().int().min(1).max(100).optional(),
+  isInHouse: z.boolean().optional(),
+};
+
 export const createInventoryItemSchema = z.object({
   name: itemNameSchema,
   category: z.enum(INVENTORY_CATEGORIES).default("other"),
@@ -161,6 +176,7 @@ export const createInventoryItemSchema = z.object({
   sku: skuSchema.optional(),
   /** When it runs out, dishes that use it are turned off (auto-86). */
   isEssential: z.boolean().default(true),
+  ...itemDetailsShape,
   /** Opening stock per branch; branches left out start at 0. */
   branchStock: z
     .array(
@@ -185,6 +201,7 @@ export const updateInventoryItemSchema = z
     sku: skuSchema.nullable().optional(),
     isEssential: z.boolean().optional(),
     isActive: z.boolean().optional(),
+    ...itemDetailsShape,
   })
   .refine((data) => Object.keys(data).length > 0, {
     message: "At least one field must be provided",

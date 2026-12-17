@@ -58,6 +58,9 @@ export enum WastageReason {
   SPILLED = "SPILLED",
   OVERCOOKED = "OVERCOOKED",
   STAFF_MEAL = "STAFF_MEAL",
+  DROPPED = "DROPPED",
+  RETURNED = "RETURNED",
+  OVER_PREPPED = "OVER_PREPPED",
   OTHER = "OTHER",
 }
 
@@ -140,6 +143,9 @@ export const WASTAGE_REASON_FROM_API: Record<WastageReasonValue, WastageReason> 
   spilled: WastageReason.SPILLED,
   overcooked: WastageReason.OVERCOOKED,
   staff_meal: WastageReason.STAFF_MEAL,
+  dropped: WastageReason.DROPPED,
+  returned: WastageReason.RETURNED,
+  over_prepped: WastageReason.OVER_PREPPED,
   other: WastageReason.OTHER,
 };
 

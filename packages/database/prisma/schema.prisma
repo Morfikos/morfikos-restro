@@ -1234,6 +1234,9 @@ enum WastageReason {
   SPILLED
   OVERCOOKED
   STAFF_MEAL
+  DROPPED
+  RETURNED
+  OVER_PREPPED
   OTHER
 }
 
@@ -1259,6 +1262,18 @@ model InventoryItem {
   /// When it runs out, dishes that use it are turned off (auto-86).
   isEssential    Boolean           @default(true)
   isActive       Boolean           @default(true)
+  /// Usual supplier (restock, To buy, purchase orders).
+  defaultSupplierId String?
+  /// fridge | freezer | dry
+  storage        String            @default("dry")
+  /// "Use within" days after a delivery (for Use first alerts).
+  shelfLifeDays  Int?
+  /// Usable share after trimming (paneer 90, chicken 80); recipe cost divides by it.
+  yieldPercent   Int               @default(100)
+  /// Made in the kitchen (sub-recipe), not bought.
+  isInHouse      Boolean           @default(false)
+  defaultSupplier Supplier?        @relation("SupplierDefaultItems", fields: [defaultSupplierId], references: [id], onDelete: SetNull)
+  orderLines     PurchaseOrderLine[]
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1307,6 +1322,8 @@ model Supplier {
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   purchases      Purchase[]
+  defaultItems   InventoryItem[] @relation("SupplierDefaultItems")
+  purchaseOrders PurchaseOrder[]
 
   @@unique([organizationId, name])
 }
@@ -2024,4 +2041,50 @@ model DayClose {
 
   @@unique([branchId, businessDate])
   @@index([organizationId, closedAt])
+}
+
+/// An order sent to a supplier (before the goods arrive).
+model PurchaseOrder {
+  id             String              @id @default(uuid())
+  organizationId String
+  branchId       String
+  poNumber       Int
+  supplierId     String?
+  /// draft | sent | partial | received | cancelled
+  status         String              @default("draft")
+  expectedAt     DateTime?
+  paymentTerms   String?
+  notes          String?
+  /// Estimated total at the ordered prices, in rupees.
+  totalCost      Decimal             @default(0) @db.Decimal(14, 2)
+  sentAt         DateTime?
+  /// whatsapp | phone | email | other
+  sentVia        String?
+  receivedAt     DateTime?
+  cancelledAt    DateTime?
+  createdById    String
+  createdAt      DateTime            @default(now())
+  updatedAt      DateTime            @updatedAt
+  supplier       Supplier?           @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  lines          PurchaseOrderLine[]
+
+  @@unique([branchId, poNumber])
+  @@index([branchId, status])
+  @@index([supplierId])
+}
+
+model PurchaseOrderLine {
+  id               String        @id @default(uuid())
+  purchaseOrderId  String
+  inventoryItemId  String
+  /// In the item's unit.
+  orderedQuantity  Decimal       @db.Decimal(14, 3)
+  receivedQuantity Decimal       @default(0) @db.Decimal(14, 3)
+  /// Expected cost of one unit, in rupees.
+  unitCost         Decimal       @db.Decimal(14, 4)
+  purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
+  inventoryItem    InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseOrderId])
+  @@index([inventoryItemId])
 }

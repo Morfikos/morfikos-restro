@@ -75,6 +75,24 @@ export interface InventoryActor {
 
 // ─── Shared helpers ─────────────────────────────────────────────────────
 
+/** Supplier, storage, shelf life, yield and in-house fields that were sent. */
+function itemDetailsData(input: { defaultSupplierId?: string | null; storage?: string; shelfLifeDays?: number | null; yieldPercent?: number; isInHouse?: boolean }) {
+  return {
+    ...(input.defaultSupplierId !== undefined && { defaultSupplierId: input.defaultSupplierId }),
+    ...(input.storage !== undefined && { storage: input.storage }),
+    ...(input.shelfLifeDays !== undefined && { shelfLifeDays: input.shelfLifeDays }),
+    ...(input.yieldPercent !== undefined && { yieldPercent: input.yieldPercent }),
+    ...(input.isInHouse !== undefined && { isInHouse: input.isInHouse }),
+  };
+}
+
+/** Throws unless the supplier belongs to the organization. */
+async function assertSupplierInOrganization(organizationId: string, supplierId: string | null | undefined): Promise<void> {
+  if (!supplierId) return;
+  const supplier = await prisma.supplier.findFirst({ where: { id: supplierId, organizationId }, select: { id: true } });
+  if (!supplier) throw new InventoryServiceError(InventoryServiceErrorCode.SUPPLIER_NOT_FOUND, "Supplier not found");
+}
+
 /**
  * Runs inventory work in a transaction and publishes the live events it
  * raised once it commits.
@@ -306,6 +324,7 @@ function serializeItem<T extends { category: string; unit: string }>(item: T) {
  * @throws InventoryServiceError If a branch is not accessible or the name is taken.
  */
 export async function createInventoryItem(actor: InventoryActor, input: CreateInventoryItemInput) {
+  await assertSupplierInOrganization(actor.organizationId, input.defaultSupplierId);
   for (const row of input.branchStock) {
     if (!actor.branchIds.includes(row.branchId)) {
       throw new InventoryServiceError(
@@ -341,6 +360,7 @@ export async function createInventoryItem(actor: InventoryActor, input: CreateIn
           unit: UNIT_FROM_API[input.unit],
           sku: input.sku ?? null,
           isEssential: input.isEssential,
+          ...itemDetailsData(input),
         },
         select: { id: true },
       });
@@ -636,6 +656,7 @@ export async function updateInventoryItem(
   itemId: string,
   input: UpdateInventoryItemInput,
 ) {
+  await assertSupplierInOrganization(actor.organizationId, input.defaultSupplierId);
   const existing = await prisma.inventoryItem.findFirst({
     where: { id: itemId, organizationId: actor.organizationId },
     select: { id: true, isEssential: true, isActive: true },
@@ -655,6 +676,7 @@ export async function updateInventoryItem(
           ...(input.sku !== undefined && { sku: input.sku }),
           ...(input.isEssential !== undefined && { isEssential: input.isEssential }),
           ...(input.isActive !== undefined && { isActive: input.isActive }),
+          ...itemDetailsData(input),
         },
       });
 
