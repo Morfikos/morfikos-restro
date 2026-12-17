@@ -2,6 +2,7 @@ import { LogOut01 } from "@untitledui/icons";
 import { Outlet, useLocation } from "react-router";
 import { ButtonUtility } from "@/components/base/buttons/button-utility";
 import { logout, useMe } from "@/features/auth/api";
+import { MessagesBell } from "@/features/messages/messages-bell";
 import { useAuthStore } from "@/stores/auth-store";
 import { cx } from "@/utils/cx";
 import { STAFF_NAV } from "./nav-config";
@@ -25,6 +26,7 @@ export const StaffLayout = () => {
                     <p className="truncate text-xs text-tertiary">{branch?.name ?? "Select a branch"}</p>
                 </div>
                 <div className="flex items-center gap-3">
+                    <MessagesBell />
                     <div className="text-right">
                         <p className="text-sm font-semibold text-primary">{me?.user.name ?? "…"}</p>
                         <p className="text-xs text-tertiary capitalize">{me?.user.role ?? ""}</p>

@@ -26,8 +26,11 @@ import { MenuPanel, canSell } from "./menu-panel";
 import { MoveMergeDialog } from "./move-merge-dialog";
 import { OptionsDialog } from "./options-dialog";
 import { PaymentSection, type SplitAmounts } from "./payment-section";
-import { PinDialog } from "./pin-dialog";
+import { PinDialog, WaitForManagerDialog } from "./pin-dialog";
 import { SettingsDialog } from "./settings-dialog";
+
+/** What the PIN dialog returns when the cashier taps "Ask manager". */
+const ASK_MANAGER = "__ask_manager__";
 
 /** "Counter / walk-in" in the table picker. */
 const COUNTER = "counter";
@@ -117,6 +120,9 @@ export const PosBillingPage = () => {
     const [drafts, setDrafts] = useState<Draft[]>(() => loadDrafts(branchId));
     const [recentIds, setRecentIds] = useState<string[]>(() => loadRecent(branchId));
     const [pin, setPin] = useState<{ message: string; error: string | null; resolve: (pin: string | null) => void } | null>(null);
+    /** Title of an "Ask manager" request we're waiting on. */
+    const [waiting, setWaiting] = useState<string | null>(null);
+    const cancelWait = useRef<(() => void) | null>(null);
     const toastId = useRef(0);
 
     const isParcel = orderType !== "DINE_IN";
@@ -285,6 +291,41 @@ export const PosBillingPage = () => {
     /** Asks a manager for their PIN; resolves null if cancelled. */
     const askPin = (message: string, error: string | null = null) => new Promise<string | null>((resolve) => setPin({ message, error, resolve }));
 
+    /**
+     * "Ask manager": sends the request to Shift control and waits for the
+     * answer (the API applies it when approved).
+     *
+     * @param body - The approval request.
+     * @throws Error When rejected, cancelled or it couldn't be applied.
+     */
+    const waitForManager = async (body: Record<string, unknown>) => {
+        const request = await actions.askManager({ branchId, ...body });
+        setWaiting(request.title);
+        try {
+            for (;;) {
+                const cancelled = await new Promise<boolean>((resolve) => {
+                    const timer = window.setTimeout(() => resolve(false), 2500);
+                    cancelWait.current = () => {
+                        window.clearTimeout(timer);
+                        resolve(true);
+                    };
+                });
+                if (cancelled) {
+                    await actions.cancelApproval(request.id).catch(() => undefined);
+                    throw new Error("Request cancelled");
+                }
+                const answer = await actions.getApproval(request.id);
+                if (answer.status === "approved") return answer;
+                if (answer.status === "rejected") throw new Error(`${answer.decidedBy ?? "The manager"} didn’t approve it: ${answer.title}`);
+                if (answer.status === "failed") throw new Error(answer.error ?? "Approved, but it couldn’t be applied");
+                if (answer.status === "cancelled") throw new Error("Request cancelled");
+            }
+        } finally {
+            setWaiting(null);
+            cancelWait.current = null;
+        }
+    };
+
     /** Shows a printing problem (the print went to this device instead). */
     const warnPrint = (warning: string | null) => warning && notify({ title: "Printed on this device", description: warning, tone: "danger" });
 
@@ -371,6 +412,11 @@ export const PosBillingPage = () => {
                 for (;;) {
                     const managerPin = await askPin(message, pinError);
                     if (!managerPin) throw new Error("The discount needs a manager's approval");
+                    if (managerPin === ASK_MANAGER) {
+                        setPin(null);
+                        await waitForManager({ kind: "discount", billId, discount: { type: body.type, value: body.value, ...(body.reasonCode && { reasonCode: body.reasonCode }) }, reason: discount.reasonCode || "Discount for the guest" });
+                        break;
+                    }
                     try {
                         await actions.applyDiscount(billId, { ...body, managerPin });
                         break;
@@ -509,12 +555,44 @@ export const PosBillingPage = () => {
         setTableId(value);
     };
 
-    const voidItem = (itemId: string) =>
-        run("void", async () => {
+    /** Voids (or comps) a sent item; above the person's rights a manager approves by PIN or from Shift control. */
+    const voidItem = (itemId: string, comp = false) =>
+        run(comp ? "comp" : "void", async () => {
             if (!current) return;
-            await actions.removeItem(current.id, itemId, voidReason.trim());
+            const reason = comp ? `Comp · ${voidReason.trim()}` : voidReason.trim();
+            if (comp && !isManager) {
+                await waitForManager({ kind: "comp", orderId: current.id, itemId, reason: voidReason.trim() });
+            } else {
+                try {
+                    await actions.removeItem(current.id, itemId, reason);
+                } catch (caught) {
+                    if (errorCode(caught) !== "FORBIDDEN") throw caught;
+                    let message = errorMessage(caught);
+                    let pinError: string | null = null;
+                    for (;;) {
+                        const managerPin = await askPin(message, pinError);
+                        if (!managerPin) throw new Error("Voiding this needs a manager's approval");
+                        if (managerPin === ASK_MANAGER) {
+                            setPin(null);
+                            await waitForManager({ kind: comp ? "comp" : "void", orderId: current.id, itemId, reason: voidReason.trim() });
+                            break;
+                        }
+                        try {
+                            await actions.removeItem(current.id, itemId, reason, managerPin);
+                            break;
+                        } catch (retry) {
+                            if (errorCode(retry) !== "FORBIDDEN") throw retry;
+                            message = "Try again, or ask another manager.";
+                            pinError = errorMessage(retry);
+                        }
+                    }
+                    setPin(null);
+                }
+            }
+            actions.refresh(current.id);
             setVoiding(null);
             setVoidReason("");
+            notify({ title: comp ? "Item comped" : "Item voided", description: "Taken off the bill", tone: "success" });
         });
 
     /** Reprints a settled bill (from Bills → Settled today). */
@@ -669,20 +747,23 @@ export const PosBillingPage = () => {
                                         onQuantityChange={(quantity) => current && void run("qty", () => actions.updateItem(current.id, item.id, { quantity }))}
                                         onRemove={() => current && void run("remove", () => actions.removeItem(current.id, item.id))}
                                     />
-                                    {item.status === "SENT" && current?.status === "OPEN" && isManager && (
+                                    {item.status === "SENT" && current?.status === "OPEN" && (
                                         <div className="-mt-1 pb-2 pl-7">
                                             {voiding === item.id ? (
                                                 <div className="flex items-end gap-2">
                                                     <div className="flex-1">
                                                         <TextField placeholder="Reason, e.g. guest changed mind" aria-label="Void reason" value={voidReason} onChange={(event) => setVoidReason(event.target.value)} />
                                                     </div>
+                                                    <Button size="sm" variant="secondary" loading={busy === "comp"} disabled={voidReason.trim().length < 3} onClick={() => void voidItem(item.id, true)}>
+                                                        Comp
+                                                    </Button>
                                                     <Button size="sm" variant="danger" loading={busy === "void"} disabled={voidReason.trim().length < 3} onClick={() => void voidItem(item.id)}>
                                                         Void
                                                     </Button>
                                                 </div>
                                             ) : (
                                                 <Button size="sm" variant="ghost" icon="x" onClick={() => setVoiding(item.id)}>
-                                                    Void item
+                                                    Void or comp
                                                 </Button>
                                             )}
                                         </div>
@@ -844,7 +925,12 @@ export const PosBillingPage = () => {
                     pin?.resolve(value);
                     setPin((open) => (open ? { ...open, error: null } : open));
                 }}
+                onAskManager={() => {
+                    pin?.resolve(ASK_MANAGER);
+                    setPin(null);
+                }}
             />
+            <WaitForManagerDialog title={waiting} onCancel={() => cancelWait.current?.()} />
             <BillsDialog
                 isOpen={billsOpen}
                 onClose={() => setBillsOpen(false)}

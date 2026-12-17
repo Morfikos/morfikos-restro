@@ -56,6 +56,7 @@ function ticketMeta(ticket: KitchenTicket, showStation: boolean): string {
     const parts = showStation ? [where, ticket.stationName, ticket.orderNumber] : [where, ticket.orderNumber];
 
     if (ticket.roundNo > 1) parts.push(`Round ${ticket.roundNo}`);
+    if (ticket.rushed) parts.unshift("⚡ RUSHED · do this first");
 
     return parts.join(" · ");
 }

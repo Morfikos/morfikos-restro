@@ -31,6 +31,7 @@ import { orderHistoryRoutes } from "./modules/order-history/routes.js";
 import { liveFloorRoutes } from "./modules/live-floor/routes.js";
 import { staffRoutes } from "./modules/staff/routes.js";
 import { onboardingRoutes } from "./modules/onboarding/routes.js";
+import { shiftControlRoutes } from "./modules/shift-control/routes.js";
 import {
   MAX_IMAGE_BYTES,
   UPLOADS_URL_PREFIX,
@@ -91,6 +92,7 @@ export function buildApp() {
   app.register(liveFloorRoutes);
   app.register(staffRoutes);
   app.register(onboardingRoutes);
+  app.register(shiftControlRoutes);
   app.get("/api/health", async () => {
     return { ok: true };
   });

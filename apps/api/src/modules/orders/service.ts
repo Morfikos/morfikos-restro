@@ -1660,11 +1660,11 @@ export async function removeOrderItem(
   actor: OrderActor,
   orderId: string,
   itemId: string,
-  input: RemoveOrderItemInput,
+  input: RemoveOrderItemInput & { preApprovedById?: string },
 ) {
   // Voiding an item already sent to the kitchen needs the role's permission
   // and a void left this shift, or a manager's PIN.
-  const voidApprover = await resolveVoidApproval(actor, input.managerPin);
+  const voidApprover = input.preApprovedById ?? (await resolveVoidApproval(actor, input.managerPin));
 
   const affectedTicketId = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);

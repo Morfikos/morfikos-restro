@@ -665,6 +665,9 @@ model Order {
   branchId       String
   orderNumber    String
   businessDate   String
+  /// Manager pushed this order to the top of the kitchen screen.
+  rushedAt       DateTime?
+  rushedById     String?
   orderType      OrderType       @default(DINE_IN)
   source         OrderSource     @default(POS)
   status         OrderStatus     @default(OPEN)
@@ -1923,4 +1926,102 @@ model Onboarding {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+// ─── Shift control ───────────────────────────────────────────────────────
+
+/// A staff request for a manager to approve (discount, refund, void or comp), from "Ask manager".
+model ApprovalRequest {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String
+  /// discount | refund | void | comp
+  kind           String
+  /// pending | approved | rejected | cancelled | failed
+  status         String    @default("pending")
+  title          String
+  reason         String?
+  amountPaise    Int?
+  /// What to apply when approved (bill, order, item, discount…).
+  payload        Json
+  requestedById  String
+  decidedById    String?
+  decidedAt      DateTime?
+  error          String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([branchId, status, createdAt])
+  @@index([requestedById, createdAt])
+}
+
+/// A message from the manager to one staff member (shown in the staff app).
+model StaffMessage {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String
+  fromId         String
+  toUserId       String
+  /// message | call (go to a table / order)
+  kind           String    @default("message")
+  text           String
+  orderId        String?
+  tableId        String?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([toUserId, createdAt])
+  @@index([branchId, createdAt])
+}
+
+/// A handover note for the next shift.
+model HandoverNote {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String
+  text           String
+  createdById    String
+  createdAt      DateTime  @default(now())
+  removedAt      DateTime?
+  removedById    String?
+
+  @@index([branchId, createdAt])
+}
+
+/// A mid-shift count of the cash drawer.
+model CashCount {
+  id              String   @id @default(uuid())
+  organizationId  String
+  branchId        String
+  shiftId         String?
+  countedPaise    Int
+  expectedPaise   Int
+  differencePaise Int
+  createdById     String
+  createdAt       DateTime @default(now())
+
+  @@index([branchId, createdAt])
+}
+
+/// Closing the day at an outlet: checklist, final cash and the day report.
+model DayClose {
+  id                String    @id @default(uuid())
+  organizationId    String
+  branchId          String
+  /// Branch business date (YYYY-MM-DD).
+  businessDate      String
+  stockCountedAt    DateTime?
+  stockCountedById  String?
+  closedAt          DateTime?
+  closedById        String?
+  finalCashPaise    Int?
+  expectedCashPaise Int?
+  variancePaise     Int?
+  note              String?
+  report            Json?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  @@unique([branchId, businessDate])
+  @@index([organizationId, closedAt])
 }

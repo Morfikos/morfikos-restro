@@ -87,6 +87,8 @@ interface DiscountRequest {
   couponCode?: string;
   reasonCode?: string;
   managerPin?: string;
+  /** Set by Shift control when a manager approved an "Ask manager" request. Never from clients. */
+  preApprovedById?: string;
 }
 
 /**
@@ -584,7 +586,7 @@ async function applyDiscountInTx(
   const discountPercent = netSubtotalPaise === 0 ? 0 : (amountPaise * 100) / netSubtotalPaise;
   const approvedById =
     amountPaise > 0
-      ? await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin, amountPaise)
+      ? (discount.preApprovedById ?? (await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin, amountPaise)))
       : null;
   const hasDiscount = amountPaise > 0;
 
@@ -1354,7 +1356,7 @@ export async function applyBillDiscount(
   actor: BillingActor,
   branchId: string,
   billId: string,
-  input: ApplyBillDiscountInput,
+  input: ApplyBillDiscountInput & { preApprovedById?: string },
 ) {
   const bill = await findBill(actor.organizationId, branchId, billId);
 
@@ -1372,6 +1374,7 @@ export async function applyBillDiscount(
       couponCode: input.couponCode,
       reasonCode: input.reasonCode,
       managerPin: input.managerPin,
+      preApprovedById: input.preApprovedById,
     });
   });
 
@@ -1662,7 +1665,7 @@ export async function createCreditNote(
   actor: BillingActor,
   branchId: string,
   invoiceId: string,
-  input: CreateCreditNoteInput,
+  input: CreateCreditNoteInput & { preApprovedById?: string },
 ) {
   // Refunds: the role must allow them, up to its ₹ limit per bill; above
   // that (or without the permission) a manager's PIN approves it.
@@ -1690,7 +1693,7 @@ export async function createCreditNote(
   const ownPinMatches =
     membership?.pinHash !== null && membership?.pinHash !== undefined && (await verifyPassword(input.managerPin, membership.pinHash));
 
-  if (!withinRole || !ownPinMatches) {
+  if (!input.preApprovedById && (!withinRole || !ownPinMatches)) {
     // Someone allowed to refund this much must enter their PIN.
     const approverId = await findPinApprover(actor.organizationId, input.managerPin, "staff.money.refund");
 

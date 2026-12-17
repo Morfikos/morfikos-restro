@@ -45,6 +45,16 @@ export function errorMessage(error: unknown): string {
  * @param error - The error.
  * @returns The code, if any.
  */
+/** An "Ask manager" request and its answer. */
+export interface ApprovalView {
+    id: string;
+    kind: string;
+    status: "pending" | "approving" | "approved" | "rejected" | "cancelled" | "failed";
+    title: string;
+    error: string | null;
+    decidedBy: string | null;
+}
+
 export function errorCode(error: unknown): string | undefined {
     return typeof error === "object" && error !== null && "code" in error ? String((error as { code: unknown }).code) : undefined;
 }
@@ -312,10 +322,19 @@ export function usePosActions() {
             refresh(orderId);
         },
 
-        removeItem: async (orderId: string, itemId: string, reason?: string) => {
-            await api(`/orders/${orderId}/items/${itemId}`, { method: "DELETE", body: reason ? { reason } : {} });
+        removeItem: async (orderId: string, itemId: string, reason?: string, managerPin?: string) => {
+            await api(`/orders/${orderId}/items/${itemId}`, { method: "DELETE", body: { ...(reason && { reason }), ...(managerPin && { managerPin }) } });
             refresh(orderId);
         },
+
+        /** "Ask manager": sends a discount / void / comp request to Shift control. */
+        askManager: async (body: Record<string, unknown>) => api<ApprovalView>("/approvals", { method: "POST", body }),
+
+        /** The answer to an "Ask manager" request. */
+        getApproval: async (approvalId: string) => api<ApprovalView>(`/approvals/${approvalId}`),
+
+        /** Takes an "Ask manager" request back. */
+        cancelApproval: async (approvalId: string) => api(`/approvals/${approvalId}/cancel`, { method: "POST" }),
 
         cancelOrder: async (orderId: string, reason: string) => {
             await api(`/orders/${orderId}/cancel`, { method: "POST", body: { reason } });

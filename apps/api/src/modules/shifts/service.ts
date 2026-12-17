@@ -140,7 +140,7 @@ async function getActiveBranch(organizationId: string, branchId: string) {
  * @param openingCashPaise - The shift's opening cash, in paise.
  * @returns The cash position in paise.
  */
-async function calculateShiftCash(
+export async function calculateShiftCash(
   client: TransactionClient,
   shiftId: string,
   openingCashPaise: number,

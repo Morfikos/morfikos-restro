@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, NumericKeypad } from "@morfikos/design-system";
+import { Alert, Button, EmptyState, NumericKeypad } from "@morfikos/design-system";
 import { PosModal } from "./modal";
 
 interface PinDialogProps {
@@ -9,12 +9,15 @@ interface PinDialogProps {
     isSubmitting: boolean;
     onClose: () => void;
     onSubmit: (pin: string) => void;
+    /** "Ask manager": send the request to Shift control instead of typing a PIN here. */
+    onAskManager?: () => void;
 }
 
 /**
- * Manager approval: a manager types their 4–6 digit PIN on the keypad.
+ * Manager approval: a manager types their 4–6 digit PIN on the keypad, or
+ * the cashier asks the manager on duty from Shift control.
  */
-export const PinDialog = ({ isOpen, message, error, isSubmitting, onClose, onSubmit }: PinDialogProps) => {
+export const PinDialog = ({ isOpen, message, error, isSubmitting, onClose, onSubmit, onAskManager }: PinDialogProps) => {
     const [pin, setPin] = useState("");
 
     useEffect(() => {
@@ -33,6 +36,13 @@ export const PinDialog = ({ isOpen, message, error, isSubmitting, onClose, onSub
                 <Button key="cancel" variant="secondary" onClick={onClose}>
                     Cancel
                 </Button>,
+                ...(onAskManager
+                    ? [
+                          <Button key="ask" variant="secondary" icon="bell" onClick={onAskManager}>
+                              Ask manager
+                          </Button>,
+                      ]
+                    : []),
                 <Button key="ok" icon="check" loading={isSubmitting} disabled={pin.length < 4 || isSubmitting} onClick={() => onSubmit(pin)}>
                     Approve
                 </Button>,
@@ -57,3 +67,25 @@ export const PinDialog = ({ isOpen, message, error, isSubmitting, onClose, onSub
         </PosModal>
     );
 };
+
+/**
+ * Waiting for the manager to answer an "Ask manager" request on Shift
+ * control. Closes by itself when they approve or reject.
+ */
+export const WaitForManagerDialog = ({ title, onCancel }: { title: string | null; onCancel: () => void }) => (
+    <PosModal
+        isOpen={title !== null}
+        onClose={onCancel}
+        title="Waiting for the manager"
+        subtitle="Sent to Shift control. This closes by itself when they answer."
+        icon="bell"
+        size="sm"
+        footer={[
+            <Button key="cancel" variant="secondary" onClick={onCancel}>
+                Cancel request
+            </Button>,
+        ]}
+    >
+        <EmptyState state="loading" title={title ?? ""} description="The manager approves or rejects it from their Shift control page." variant="plain" />
+    </PosModal>
+);

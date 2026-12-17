@@ -78,6 +78,7 @@ const ticketSelect = {
       note: true,
       allergyNote: true,
       createdAt: true,
+      rushedAt: true,
       table: { select: { name: true } },
     },
   },
@@ -165,6 +166,7 @@ function serializeTicket<
       note: string | null;
       allergyNote: string | null;
       createdAt: Date;
+      rushedAt?: Date | null;
       table: { name: string } | null;
     };
     items: Array<{
@@ -213,6 +215,8 @@ function serializeTicket<
     allergyNote: order.allergyNote,
     orderNote: order.note,
     placedAt: order.createdAt,
+    /** A manager pushed this order to the top (Shift control). */
+    rushed: Boolean(order.rushedAt),
     expectedReadyAt,
     late: isCooking && now > expectedReadyAt.getTime(),
   };
@@ -299,7 +303,10 @@ export async function listKitchenTickets(
   ]);
 
   const now = Date.now();
-  const serialized = tickets.map((ticket) => serializeTicket(ticket, now));
+  // Rushed orders go to the top of each station, then oldest first.
+  const serialized = tickets
+    .map((ticket) => serializeTicket(ticket, now))
+    .sort((a, b) => Number(b.rushed) - Number(a.rushed));
 
   const stations = stationCounts
     .map((entry) => ({

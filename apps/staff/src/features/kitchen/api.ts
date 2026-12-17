@@ -41,6 +41,8 @@ export interface KitchenTicket {
     createdAt: string;
     expectedReadyAt: string;
     late: boolean;
+    /** A manager pushed this order to the top (Shift control). */
+    rushed?: boolean;
 }
 
 /** A station with its tickets, from `GET /branches/:branchId/kitchen/tickets`. */

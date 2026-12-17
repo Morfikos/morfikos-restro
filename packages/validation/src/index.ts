@@ -20,3 +20,4 @@ export * from "./order-history.js";
 export * from "./live-floor.js";
 export * from "./staff.js";
 export * from "./onboarding.js";
+export * from "./shift-control.js";

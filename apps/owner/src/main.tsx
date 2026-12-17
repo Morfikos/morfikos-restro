@@ -10,6 +10,7 @@ import { LiveFloorPage } from "@/features/live-floor/live-floor-page";
 import { StaffPage } from "@/features/staff/staff-page";
 import { OrderHistoryPage } from "@/features/order-history/order-history-page";
 import { PlansPage } from "@/features/onboarding/plans-page";
+import { ShiftControlPage } from "@/features/shift-control/shift-control-page";
 import { SetupWizardPage } from "@/features/onboarding/setup-wizard-page";
 import { SignupPage } from "@/features/onboarding/signup-page";
 import { PosBillingRoute } from "@/features/pos/pos-billing-route";
@@ -40,7 +41,6 @@ const UPCOMING_PATHS = [
     "loyalty",
     "games",
     "growth",
-    "shift-control",
     "recipes-stock",
     "purchasing",
     "reconciliation",
@@ -79,6 +79,7 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="staff" element={<StaffPage />} />
                                 <Route path="pos-billing" element={<PosBillingRoute />} />
                                 <Route path="settings/plan" element={<PlansPage />} />
+                                <Route path="shift-control" element={<ShiftControlPage />} />
                                 {UPCOMING_PATHS.map((path) => (
                                     <Route key={path} path={path} element={<ComingSoon />} />
                                 ))}
