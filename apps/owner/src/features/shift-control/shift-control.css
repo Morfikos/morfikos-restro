@@ -1,0 +1,30 @@
+/* Shift control (design board 31). Colours come only from design-system tokens. */
+.mg-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.mg-dot.danger { background: var(--danger); }
+.mg-dot.warning { background: var(--warning); }
+.mg-dot.done { background: var(--success); }
+.mg-dot.todo { background: var(--border-strong); }
+.mg-dot.next { box-shadow: 0 0 0 4px var(--primary-soft); }
+.mg-row { display: flex; align-items: center; gap: 10px; padding: 10px 0; border-top: 1px solid var(--border); }
+.mg-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); text-decoration: none; color: inherit; min-width: 0; text-align: left; font: inherit; cursor: pointer; }
+.mg-tile:hover { border-color: var(--primary); }
+.mg-tl { display: grid; grid-template-columns: 76px 14px 1fr; gap: 10px; align-items: center; padding: 5px 0; }
+.mg-order { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); }
+.mg-order.late { border-color: var(--danger); }
+.mg-late { color: var(--danger); }
+.mg-near { color: var(--warning); }
+.mg-ok { color: var(--ink-muted); }
+.mg-good { color: var(--success); }
+.mg-bad { color: var(--danger); }
+.mg-warn { color: var(--warning); }
+.mg-section select { width: 110px; }
+.mg-tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; }
+.mg-grid-top { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.mg-grid-main { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(320px, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 1180px) {
+  .mg-tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mg-grid-top, .mg-grid-main { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 720px) {
+  .mg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}

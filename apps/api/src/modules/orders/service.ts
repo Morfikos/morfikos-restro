@@ -53,6 +53,7 @@ import {
 } from "../kitchen/service.js";
 import { createBillInTx, recordPaymentsInTx } from "../billing/service.js";
 import type { PaymentMethod } from "../billing/constants.js";
+import { accessAllows, assertStaffCan, currentShiftStart, findPinApprover, getStaffAccess } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -288,13 +289,20 @@ async function assertTableAvailable(
 ): Promise<void> {
   const table = await tx.diningTable.findFirst({
     where: { id: tableId, branchId, isActive: true },
-    select: { id: true, name: true },
+    select: { id: true, name: true, outOfService: true },
   });
 
   if (!table) {
     throw new OrderServiceError(
       OrderServiceErrorCode.TABLE_NOT_FOUND,
       "Active table not found in this branch",
+    );
+  }
+
+  if (table.outOfService) {
+    throw new OrderServiceError(
+      OrderServiceErrorCode.TABLE_NOT_FOUND,
+      `Table ${table.name} is out of service. Put it back in service on the live floor first.`,
     );
   }
 
@@ -917,6 +925,34 @@ function assertManager(actor: OrderActor, message: string): void {
 }
 
 /**
+ * Decides whether this person may void an item already sent to the
+ * kitchen: their role allows it and they have voids left this shift, or a
+ * manager entered their PIN.
+ *
+ * @param actor - The person voiding.
+ * @param managerPin - A manager's PIN, if entered.
+ * @returns The approver's user ID, or an error to throw if a sent item is voided.
+ */
+async function resolveVoidApproval(actor: OrderActor, managerPin: string | undefined): Promise<string | Error> {
+  const access = await getStaffAccess(actor);
+  const limit = access.limits.voidsPerShift;
+  let reason: string | null = null;
+
+  if (!accessAllows(access, "staff.orders.void_after_kot")) {
+    reason = `Your role (${access.roleName}) can't void items after KOT. A manager's PIN is needed.`;
+  } else if (limit !== null) {
+    const since = await currentShiftStart(actor.userId);
+    const used = await prisma.orderItem.count({ where: { voidedById: actor.userId, voidedAt: { gte: since } } });
+    if (used >= limit) reason = `You've used your ${limit} ${limit === 1 ? "void" : "voids"} this shift. A manager's PIN is needed.`;
+  }
+
+  if (!reason) return actor.userId;
+  if (!managerPin) return new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, reason);
+  const approver = await findPinApprover(actor.organizationId, managerPin, "staff.orders.void_after_kot");
+  return approver ?? new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, "Wrong manager PIN");
+}
+
+/**
  * Extracts addon names from an order line's stored addons.
  *
  * @param addons - The stored addons JSON.
@@ -1005,6 +1041,8 @@ const orderDetailSelect = {
       status: true,
       voidReason: true,
       voidedAt: true,
+      /** When the kitchen marked the dish ready (null while cooking). */
+      kitchenReadyAt: true,
       kot: { select: { kotNumber: true } },
     },
   },
@@ -1229,6 +1267,7 @@ async function buildOrderWithKot(result: { orderId: string; kotId: string | null
  */
 export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
   assertBranchAccess(actor, input.branchId);
+  await assertStaffCan(actor, "staff.orders.take", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
 
   const result = await runOrderTransaction(async (tx) => {
     const branch = await getActiveBranch(tx, actor, input.branchId);
@@ -1257,6 +1296,7 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
         businessDate,
         orderType: input.orderType,
         tableId: input.tableId ?? null,
+        guestCount: input.guestCount ?? null,
         customerName: input.customerName ?? null,
         customerPhone: input.customerPhone ?? null,
         note: input.note ?? null,
@@ -1269,6 +1309,11 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
 
     await insertOrderLines(tx, order.id, lines);
     await recalculateOrderTotals(tx, order.id, { strictDiscount: true });
+
+    // Guests are seated, so the table no longer waits for cleaning.
+    if (input.tableId) {
+      await tx.diningTable.update({ where: { id: input.tableId }, data: { cleaningNeededAt: null } });
+    }
 
     const sendKot = input.action === PosAction.KOT || input.action === PosAction.KOT_BILL;
     const bill = input.action === PosAction.BILL || input.action === PosAction.KOT_BILL;
@@ -1348,6 +1393,7 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
         paidAt: true,
         table: { select: { id: true, name: true } },
         createdBy: { select: { id: true, name: true } },
+        bill: { select: { totalPaise: true, paidPaise: true } },
         _count: {
           select: { items: { where: { status: { not: OrderItemStatus.VOID } } } },
         },
@@ -1360,8 +1406,10 @@ export async function listOrders(actor: OrderActor, query: ListOrdersQuery) {
     total,
     limit: query.limit,
     offset: query.offset,
-    orders: orders.map(({ _count, totalAmount, amountPaid, ...order }) => ({
+    orders: orders.map(({ _count, totalAmount, amountPaid, bill, ...order }) => ({
       ...order,
+      /** The bill's final total (after bill discount and service charge), once billed. */
+      billTotalAmount: bill ? fromPaise(bill.totalPaise) : null,
       itemCount: _count.items,
       totalAmount: totalAmount.toNumber(),
       amountPaid: amountPaid.toNumber(),
@@ -1471,6 +1519,8 @@ export async function addOrderItems(
   orderId: string,
   input: AddOrderItemsInput,
 ) {
+  await assertStaffCan(actor, "staff.orders.take", (message) => new OrderServiceError(OrderServiceErrorCode.FORBIDDEN, message));
+
   const result = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(order, [OrderStatus.OPEN], "Items can only be added to open orders");
@@ -1610,8 +1660,12 @@ export async function removeOrderItem(
   actor: OrderActor,
   orderId: string,
   itemId: string,
-  input: RemoveOrderItemInput,
+  input: RemoveOrderItemInput & { preApprovedById?: string },
 ) {
+  // Voiding an item already sent to the kitchen needs the role's permission
+  // and a void left this shift, or a manager's PIN.
+  const voidApprover = input.preApprovedById ?? (await resolveVoidApproval(actor, input.managerPin));
+
   const affectedTicketId = await runOrderTransaction(async (tx) => {
     const order = await loadOrderForAction(tx, actor, orderId);
     assertOrderStatus(order, [OrderStatus.OPEN], "Only open orders can be edited");
@@ -1638,10 +1692,9 @@ export async function removeOrderItem(
     if (item.status === OrderItemStatus.PENDING) {
       await tx.orderItem.delete({ where: { id: item.id } });
     } else {
-      assertManager(
-        actor,
-        "Only an owner or manager can void items already sent to the kitchen",
-      );
+      if (voidApprover instanceof Error) {
+        throw voidApprover;
+      }
 
       if (!input.reason) {
         throw new OrderServiceError(

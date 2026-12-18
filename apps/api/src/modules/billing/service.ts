@@ -16,6 +16,7 @@ import { isPrismaUniqueConstraintError } from "../../utils/prisma-errors.js";
 import { OrderItemStatus, OrderStatus, PaymentStatus } from "../orders/constants.js";
 import { calculateOrderTotals, fromPaise, toPaise } from "../orders/pricing.js";
 import { recordGuestVisitInTx, reverseGuestLoyaltyInTx } from "../guests/loyalty.js";
+import { SERVICE_CHARGE_GST_RATE, readPosSettings } from "../pos/settings.js";
 import {
   BILLING_MANAGER_ROLES,
   BILLING_TRANSACTION_OPTIONS,
@@ -30,6 +31,7 @@ import {
   PAYMENT_METHOD_FROM_API,
   PaymentMethod,
 } from "./constants.js";
+import { accessAllows, findPinApprover, getStaffAccess } from "../staff/access.js";
 
 const prisma = createPrismaClient();
 
@@ -85,6 +87,8 @@ interface DiscountRequest {
   couponCode?: string;
   reasonCode?: string;
   managerPin?: string;
+  /** Set by Shift control when a manager approved an "Ask manager" request. Never from clients. */
+  preApprovedById?: string;
 }
 
 /**
@@ -305,10 +309,43 @@ async function loadBillLines(tx: TransactionClient, billId: string) {
  * @returns The totals in paise and the GST breakdown by rate.
  */
 async function recalculateBill(tx: TransactionClient, billId: string) {
+  const result = await calculateBillTotals(tx, billId);
+
+  await tx.bill.update({
+    where: { id: billId },
+    data: {
+      subtotalPaise: result.subtotalPaise,
+      discountPaise: result.discountPaise,
+      discountAmountPaise: result.billDiscountPaise,
+      serviceChargePaise: result.serviceChargePaise,
+      taxPaise: result.taxPaise,
+      roundOffPaise: result.roundOffPaise,
+      totalPaise: result.totalPaise,
+    },
+  });
+
+  return result;
+}
+
+/**
+ * Calculates a bill's totals without saving them: subtotal, order and bill
+ * discounts (spread across lines), GST per line after discounts, the
+ * service charge with its GST, and rounding (unless the branch turned it off).
+ *
+ * @param tx - A Prisma client or transaction client.
+ * @param billId - The bill ID.
+ * @returns The totals in paise and the GST breakdown by rate.
+ */
+export async function calculateBillTotals(tx: TransactionClient, billId: string) {
   const bill = await tx.bill.findUniqueOrThrow({
     where: { id: billId },
-    select: { discountAmountPaise: true },
+    select: {
+      discountAmountPaise: true,
+      serviceChargeRate: true,
+      branch: { select: { settings: true } },
+    },
   });
+  const posSettings = readPosSettings(bill.branch.settings);
 
   const lines = await loadBillLines(tx, billId);
   const totals = calculateOrderTotals(
@@ -335,6 +372,27 @@ async function recalculateBill(tx: TransactionClient, billId: string) {
     breakdownByRate.set(line.gstRate, entry);
   }
 
+  // Service charge: a % of the bill after discounts, with its own GST.
+  const netSubtotalPaise = lines.reduce((sum, line) => sum + line.netPaise, 0);
+  const serviceChargeRate = bill.serviceChargeRate?.toNumber() ?? 0;
+  const serviceChargePaise =
+    serviceChargeRate > 0
+      ? Math.round(((netSubtotalPaise - totals.discount) * serviceChargeRate) / 100)
+      : 0;
+  const serviceChargeTaxPaise = Math.round((serviceChargePaise * SERVICE_CHARGE_GST_RATE) / 100);
+
+  if (serviceChargePaise > 0) {
+    const entry = breakdownByRate.get(SERVICE_CHARGE_GST_RATE) ?? { taxablePaise: 0, taxPaise: 0 };
+    entry.taxablePaise += serviceChargePaise;
+    entry.taxPaise += serviceChargeTaxPaise;
+    breakdownByRate.set(SERVICE_CHARGE_GST_RATE, entry);
+  }
+
+  const taxPaise = totals.tax + serviceChargeTaxPaise;
+  const grossPaise = netSubtotalPaise - totals.discount + serviceChargePaise + taxPaise;
+  // Round to the nearest rupee unless the branch turned rounding off.
+  const totalPaise = posSettings.roundOff ? Math.round(grossPaise / 100) * 100 : grossPaise;
+
   const taxBreakdown = [...breakdownByRate.entries()]
     .sort(([rateA], [rateB]) => rateA - rateB)
     .map(([rate, { taxablePaise, taxPaise }]) => {
@@ -345,27 +403,16 @@ async function recalculateBill(tx: TransactionClient, billId: string) {
 
   const result = {
     lineCount: lines.length,
-    netSubtotalPaise: lines.reduce((sum, line) => sum + line.netPaise, 0),
+    netSubtotalPaise,
     subtotalPaise,
     billDiscountPaise: totals.discount,
     discountPaise: orderDiscountPaise + totals.discount,
-    taxPaise: totals.tax,
-    roundOffPaise: totals.roundOff,
-    totalPaise: totals.total,
+    serviceChargePaise,
+    taxPaise,
+    roundOffPaise: totalPaise - grossPaise,
+    totalPaise,
     taxBreakdown,
   };
-
-  await tx.bill.update({
-    where: { id: billId },
-    data: {
-      subtotalPaise: result.subtotalPaise,
-      discountPaise: result.discountPaise,
-      discountAmountPaise: result.billDiscountPaise,
-      taxPaise: result.taxPaise,
-      roundOffPaise: result.roundOffPaise,
-      totalPaise: result.totalPaise,
-    },
-  });
 
   return result;
 }
@@ -403,16 +450,17 @@ async function findApproverByPin(
 }
 
 /**
- * Applies the discount approval rules. Owners and managers approve their
- * own discounts. Other staff may give up to their limit — the membership's
- * discount ceiling, else the branch's `discountApprovalAbove` setting, else
- * 10% — and need a manager's PIN above it.
+ * Applies the discount approval rules from Staff → Roles & limits. Owners
+ * approve their own discounts. Others may give discounts when their role
+ * allows it, up to the role's ₹ limit per bill (and their personal or the
+ * branch's % ceiling, when set); above that a manager's PIN is needed.
  *
  * @param tx - The transaction client.
  * @param actor - The user applying the discount.
  * @param branchSettings - The branch's settings JSON.
  * @param discountPercent - The discount as a percentage of the bill.
  * @param managerPin - The PIN entered, if any.
+ * @param amountPaise - The discount amount.
  * @returns The approving user's ID, or null when no approval was needed.
  * @throws BillingServiceError If approval is needed and the PIN is missing or wrong.
  */
@@ -422,8 +470,11 @@ async function resolveDiscountApproval(
   branchSettings: unknown,
   discountPercent: number,
   managerPin: string | undefined,
+  amountPaise: number,
 ): Promise<string | null> {
-  if (BILLING_MANAGER_ROLES.includes(actor.role)) {
+  const access = await getStaffAccess(actor);
+
+  if (access.isOwner) {
     return actor.userId;
   }
 
@@ -442,20 +493,29 @@ async function resolveDiscountApproval(
       ? branchSettings.discountApprovalAbove
       : null;
 
-  const limit = membership?.discountCeilingPct ?? branchLimit ?? DEFAULT_DISCOUNT_APPROVAL_PERCENT;
+  const allowed = accessAllows(access, "staff.money.discount");
+  const rupeeLimit = access.limits.discountLimitPaise;
+  const percentLimit = membership?.discountCeilingPct ?? (BILLING_MANAGER_ROLES.includes(actor.role) ? null : branchLimit);
+  const overRupees = rupeeLimit !== null && amountPaise > rupeeLimit;
+  const overPercent = percentLimit !== null && discountPercent > percentLimit;
 
-  if (discountPercent <= limit) {
-    return null;
+  if (allowed && !overRupees && !overPercent) {
+    return BILLING_MANAGER_ROLES.includes(actor.role) ? actor.userId : null;
   }
 
   if (!managerPin) {
     throw new BillingServiceError(
       BillingServiceErrorCode.MANAGER_APPROVAL_REQUIRED,
-      `Discounts above ${limit}% need a manager's PIN`,
+      !allowed
+        ? `Your role (${access.roleName}) can't give discounts. A manager's PIN is needed.`
+        : overRupees
+          ? `Discounts above ${formatRupees(rupeeLimit ?? 0)} need a manager's PIN`
+          : `Discounts above ${percentLimit}% need a manager's PIN`,
     );
   }
 
-  const approverId = await findApproverByPin(tx, actor.organizationId, managerPin);
+  const approverId = await findPinApprover(actor.organizationId, managerPin, "staff.money.discount");
+
 
   if (!approverId) {
     throw new BillingServiceError(
@@ -526,7 +586,7 @@ async function applyDiscountInTx(
   const discountPercent = netSubtotalPaise === 0 ? 0 : (amountPaise * 100) / netSubtotalPaise;
   const approvedById =
     amountPaise > 0
-      ? await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin)
+      ? (discount.preApprovedById ?? (await resolveDiscountApproval(tx, actor, branchSettings, discountPercent, discount.managerPin, amountPaise)))
       : null;
   const hasDiscount = amountPaise > 0;
 
@@ -628,6 +688,7 @@ async function settleBillInTx(tx: TransactionClient, billId: string): Promise<st
       taxPaise: totals.taxPaise,
       cgstPaise: totals.taxBreakdown.reduce((sum, entry) => sum + entry.cgstPaise, 0),
       sgstPaise: totals.taxBreakdown.reduce((sum, entry) => sum + entry.sgstPaise, 0),
+      serviceChargePaise: totals.serviceChargePaise,
       roundOffPaise: totals.roundOffPaise,
       totalPaise: totals.totalPaise,
       taxBreakdown: totals.taxBreakdown,
@@ -642,8 +703,14 @@ async function settleBillInTx(tx: TransactionClient, billId: string): Promise<st
 
   const orders = await tx.order.findMany({
     where: { billId: bill.id },
-    select: { id: true, totalAmount: true },
+    select: { id: true, totalAmount: true, tableId: true },
   });
+
+  // Paid: the table now needs cleaning before the next guests (live floor).
+  const paidTableIds = [...new Set(orders.map((order) => order.tableId).filter((id): id is string => Boolean(id)))];
+  if (paidTableIds.length > 0) {
+    await tx.diningTable.updateMany({ where: { id: { in: paidTableIds } }, data: { cleaningNeededAt: now } });
+  }
 
   for (const order of orders) {
     await tx.order.update({
@@ -1018,6 +1085,7 @@ const invoiceSelect = {
   taxPaise: true,
   cgstPaise: true,
   sgstPaise: true,
+  serviceChargePaise: true,
   roundOffPaise: true,
   totalPaise: true,
   creditedPaise: true,
@@ -1052,6 +1120,8 @@ const billSelect = {
   status: true,
   subtotalPaise: true,
   discountPaise: true,
+  serviceChargeRate: true,
+  serviceChargePaise: true,
   taxPaise: true,
   roundOffPaise: true,
   totalPaise: true,
@@ -1119,11 +1189,14 @@ export async function getBillView(client: TransactionClient, billId: string) {
     discountApprovedBy,
     status,
     splitMode,
+    serviceChargeRate,
     ...billData
   } = bill;
 
   return {
     ...billData,
+    /** Service charge % on this bill, or null when none is charged. */
+    serviceChargeRate: serviceChargeRate?.toNumber() ?? null,
     tableName: table?.name ?? null,
     status: status.toLowerCase(),
     /** Set when the bill is split; see GET …/bills/:billId/split. */
@@ -1155,6 +1228,8 @@ export async function getBillView(client: TransactionClient, billId: string) {
         payment.tenderedPaise !== null ? payment.tenderedPaise - payment.amountPaise : null,
     })),
     invoice: invoice ? serializeInvoice(invoice) : null,
+    /** GST by rate (CGST/SGST): the invoice's once issued, else worked out now. */
+    taxBreakdown: invoice?.taxBreakdown ?? (await calculateBillTotals(client, bill.id)).taxBreakdown,
   };
 }
 
@@ -1281,7 +1356,7 @@ export async function applyBillDiscount(
   actor: BillingActor,
   branchId: string,
   billId: string,
-  input: ApplyBillDiscountInput,
+  input: ApplyBillDiscountInput & { preApprovedById?: string },
 ) {
   const bill = await findBill(actor.organizationId, branchId, billId);
 
@@ -1299,6 +1374,7 @@ export async function applyBillDiscount(
       couponCode: input.couponCode,
       reasonCode: input.reasonCode,
       managerPin: input.managerPin,
+      preApprovedById: input.preApprovedById,
     });
   });
 
@@ -1318,6 +1394,66 @@ export async function applyBillDiscount(
       remainingPaise: view.remainingPaise,
     },
   };
+}
+
+/**
+ * Sets the bill's service charge (a % of the bill after discounts, with
+ * 5% GST on it) and recalculates the bill. A rate of 0 removes it. Only
+ * open bills that aren't split can change; the new total can't drop below
+ * what was already paid.
+ *
+ * @param actor - The user changing the bill.
+ * @param branchId - The branch ID.
+ * @param billId - The bill ID.
+ * @param ratePercent - The service charge in percent (0 to remove).
+ * @returns The bill's full view, or null if not found.
+ * @throws BillingServiceError If the bill can't be changed.
+ */
+export async function setBillServiceCharge(
+  actor: BillingActor,
+  branchId: string,
+  billId: string,
+  ratePercent: number,
+) {
+  const bill = await findBill(actor.organizationId, branchId, billId);
+
+  if (!bill) {
+    return null;
+  }
+
+  await runBillingTransaction(async (tx) => {
+    const current = await tx.bill.findUniqueOrThrow({
+      where: { id: bill.id },
+      select: { status: true, paidPaise: true, splitMode: true },
+    });
+
+    if (current.status !== BillStatus.OPEN) {
+      throw new BillingServiceError(BillingServiceErrorCode.BILL_NOT_OPEN, "Only an open bill can change");
+    }
+
+    if (current.splitMode) {
+      throw new BillingServiceError(
+        BillingServiceErrorCode.BILL_IS_SPLIT,
+        "Remove the split before changing the service charge",
+      );
+    }
+
+    await tx.bill.update({
+      where: { id: bill.id },
+      data: { serviceChargeRate: ratePercent > 0 ? ratePercent : null },
+    });
+
+    const totals = await recalculateBill(tx, bill.id);
+
+    if (totals.totalPaise < current.paidPaise) {
+      throw new BillingServiceError(
+        BillingServiceErrorCode.DISCOUNT_BELOW_PAID,
+        `The total can't go below the ${formatRupees(current.paidPaise)} already paid`,
+      );
+    }
+  });
+
+  return getBillView(prisma, bill.id);
 }
 
 /**
@@ -1529,14 +1665,14 @@ export async function createCreditNote(
   actor: BillingActor,
   branchId: string,
   invoiceId: string,
-  input: CreateCreditNoteInput,
+  input: CreateCreditNoteInput & { preApprovedById?: string },
 ) {
-  if (!BILLING_MANAGER_ROLES.includes(actor.role)) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.FORBIDDEN,
-      "Only an owner or manager can issue credit notes",
-    );
-  }
+  // Refunds: the role must allow them, up to its ₹ limit per bill; above
+  // that (or without the permission) a manager's PIN approves it.
+  const access = await getStaffAccess(actor);
+  const refundLimit = access.limits.refundLimitPaise;
+  const withinRole =
+    accessAllows(access, "staff.money.refund") && (refundLimit === null || input.amountPaise <= refundLimit);
 
   const invoice = await prisma.invoice.findFirst({
     where: { id: invoiceId, branchId, organizationId: actor.organizationId },
@@ -1554,18 +1690,23 @@ export async function createCreditNote(
     select: { pinHash: true },
   });
 
-  if (!membership?.pinHash) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.PIN_NOT_SET,
-      "Set your manager PIN first (POST /api/v1/auth/manager-pin)",
-    );
-  }
+  const ownPinMatches =
+    membership?.pinHash !== null && membership?.pinHash !== undefined && (await verifyPassword(input.managerPin, membership.pinHash));
 
-  if (!(await verifyPassword(input.managerPin, membership.pinHash))) {
-    throw new BillingServiceError(
-      BillingServiceErrorCode.INVALID_MANAGER_PIN,
-      "Invalid manager PIN",
-    );
+  if (!input.preApprovedById && (!withinRole || !ownPinMatches)) {
+    // Someone allowed to refund this much must enter their PIN.
+    const approverId = await findPinApprover(actor.organizationId, input.managerPin, "staff.money.refund");
+
+    if (!approverId) {
+      throw new BillingServiceError(
+        withinRole && !membership?.pinHash ? BillingServiceErrorCode.PIN_NOT_SET : BillingServiceErrorCode.INVALID_MANAGER_PIN,
+        withinRole
+          ? membership?.pinHash ? "Wrong PIN" : "Set your PIN first, or ask a manager to enter theirs"
+          : refundLimit !== null && accessAllows(access, "staff.money.refund")
+            ? `Refunds above ${formatRupees(refundLimit)} need a manager's PIN`
+            : `Your role (${access.roleName}) can't issue refunds. A manager's PIN is needed.`,
+      );
+    }
   }
 
   const creditNoteId = await runBillingTransaction(async (tx) => {

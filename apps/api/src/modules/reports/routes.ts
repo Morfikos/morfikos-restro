@@ -13,6 +13,7 @@ import {
   staffReportController,
   branchComparisonController,
 } from "./controller.js";
+import { requireStaffPermission } from "../staff/guard.js";
 
 type BranchRoute = { Params: { branchId: string } };
 
@@ -26,7 +27,8 @@ const BRANCH_REPORTS = "/api/v1/branches/:branchId/reports";
  * @param app - Fastify application instance.
  */
 export async function reportRoutes(app: FastifyInstance) {
-  const auth = { preHandler: authenticate };
+  // Every report needs the role's "See sales reports" permission (owners always).
+  const auth = { preHandler: [authenticate, requireStaffPermission("staff.reports.view")] };
 
   /**
    * Live dashboard for one day.

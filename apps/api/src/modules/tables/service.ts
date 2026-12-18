@@ -88,7 +88,8 @@ const tableStatusSelect = {
  * @returns The absolute guest menu URL.
  */
 function buildQrUrl(qrCode: string): string {
-  const baseUrl = process.env.WEB_APP_URL ?? "http://localhost:5173";
+  // The guest app (QR menu); GUEST_APP_URL in production.
+  const baseUrl = process.env.GUEST_APP_URL ?? process.env.WEB_APP_URL ?? "http://localhost:5176";
 
   return `${baseUrl}/t/${encodeURIComponent(qrCode)}`;
 }
