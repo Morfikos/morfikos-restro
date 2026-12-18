@@ -77,6 +77,8 @@ export interface BillPaymentEntry {
   tenderedPaise?: number;
   reference?: string | null;
   idempotencyKey?: string;
+  /** Tip on top of the bill (not part of the amount due). */
+  tipPaise?: number;
 }
 
 /** A discount to apply to a bill. `value` is percent or paise by type. */
@@ -1036,6 +1038,7 @@ export async function recordPaymentsInTx(
         method: payment.method,
         amountPaise: payment.amountPaise,
         tenderedPaise: payment.tenderedPaise ?? null,
+        tipPaise: payment.tipPaise ?? 0,
         reference: payment.reference ?? null,
         idempotencyKey: payment.idempotencyKey ?? null,
         receivedById: actor.userId,
@@ -1488,6 +1491,7 @@ export async function recordBillPayment(
         tenderedPaise: input.tenderedPaise,
         reference: input.reference ?? null,
         idempotencyKey: input.idempotencyKey,
+        tipPaise: input.tipPaise,
       },
     ]),
   );

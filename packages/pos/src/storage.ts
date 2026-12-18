@@ -1,10 +1,12 @@
-import type { CartLine, OrderType } from "./types";
+import type { CartLine, DeliveryApp, OrderType } from "./types";
 
 /** A cart parked on this device without creating an order. */
 export interface Draft {
     id: string;
     savedAt: string;
     orderType: OrderType;
+    /** Delivery orders: the app it came from. */
+    deliveryApp?: DeliveryApp | null;
     tableId: string;
     customerName: string;
     phone: string;

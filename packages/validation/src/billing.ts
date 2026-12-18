@@ -104,6 +104,8 @@ export const recordBillPaymentSchema = z
     tenderedPaise: paiseSchema.optional(),
     /** Retrying with the same key returns the first payment instead of charging twice. */
     idempotencyKey: z.string().trim().min(1).max(100).optional(),
+    /** Tip on top of the bill, in paise (kept out of sales). */
+    tipPaise: paiseSchema.max(1_000_000).optional(),
   })
   .refine((data) => data.tenderedPaise === undefined || data.method === "cash", {
     message: "tenderedPaise is only allowed for cash payments",

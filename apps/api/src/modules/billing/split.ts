@@ -628,6 +628,7 @@ export async function payBillSplitPart(
           tenderedPaise: input.tenderedPaise,
           reference: input.reference ?? null,
           idempotencyKey: input.idempotencyKey,
+          tipPaise: input.tipPaise,
         },
       ],
       part.id,

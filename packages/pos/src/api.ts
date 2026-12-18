@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePos } from "./context";
-import type { BillView, CartLine, KotTicket, MenuItem, OrderDetail, OrderRow, OrderType, PosPrinter, PosSettings, Table, UpiQr } from "./types";
+import type { BillView, CartLine, DeliveryApp, KotTicket, MenuItem, OrderDetail, OrderRow, OrderType, PosPrinter, PosSettings, Table, UpiQr } from "./types";
 
 /** The API's page size limit. */
 const PAGE = 100;
@@ -280,6 +280,7 @@ export function usePosActions() {
 
         createOrder: async (input: {
             orderType: OrderType;
+            deliveryApp?: DeliveryApp;
             tableId?: string;
             guestCount?: number;
             customerName?: string;
@@ -294,6 +295,7 @@ export function usePosActions() {
                     body: {
                         branchId,
                         orderType: input.orderType,
+                        ...(input.orderType === "DELIVERY" && input.deliveryApp && { deliveryApp: input.deliveryApp }),
                         ...(input.tableId && { tableId: input.tableId }),
                         ...(input.tableId && input.guestCount && { guestCount: input.guestCount }),
                         ...(input.customerName && { customerName: input.customerName }),
@@ -369,7 +371,7 @@ export function usePosActions() {
         applyDiscount: async (billId: string, discount: { type: "percentage" | "flat"; value: number; reasonCode?: string; managerPin?: string }) =>
             api(`/branches/${branchId}/bills/${billId}/discounts`, { method: "POST", body: discount }),
 
-        recordPayment: async (billId: string, payment: { method: "cash" | "upi" | "card"; amountPaise: number; tenderedPaise?: number; reference?: string; idempotencyKey: string }) =>
+        recordPayment: async (billId: string, payment: { method: "cash" | "upi" | "card"; amountPaise: number; tenderedPaise?: number; reference?: string; idempotencyKey: string; tipPaise?: number }) =>
             api<{ bill: { status: string; remainingPaise: number }; changePaise: number | null }>(`/branches/${branchId}/bills/${billId}/payments`, { method: "POST", body: payment }),
 
         /** Prints a KOT or bill on the branch's network printer. */

@@ -843,6 +843,7 @@ async function applyPayments(
       tenderedPaise:
         payment.tenderedAmount !== undefined ? toPaise(payment.tenderedAmount) : undefined,
       reference: payment.reference ?? null,
+      tipPaise: payment.tip !== undefined ? toPaise(payment.tip) : undefined,
     })),
   );
 }
@@ -869,6 +870,7 @@ export async function loadOrderForAction(
       branchId: true,
       status: true,
       orderType: true,
+      deliveryApp: true,
       tableId: true,
       amountPaid: true,
       branch: { select: branchClockSelect },
@@ -980,6 +982,7 @@ const orderDetailSelect = {
   financialYear: true,
   businessDate: true,
   orderType: true,
+  deliveryApp: true,
   source: true,
   status: true,
   paymentStatus: true,
@@ -1295,6 +1298,7 @@ export async function createOrder(actor: OrderActor, input: CreateOrderInput) {
         orderNumber: formatOrderNumber(branch.code, businessDate, sequence),
         businessDate,
         orderType: input.orderType,
+        deliveryApp: input.orderType === OrderType.DELIVERY ? (input.deliveryApp ?? "own") : null,
         tableId: input.tableId ?? null,
         guestCount: input.guestCount ?? null,
         customerName: input.customerName ?? null,
@@ -1485,6 +1489,7 @@ export async function updateOrder(
       where: { id: order.id },
       data: {
         orderType,
+        deliveryApp: orderType === OrderType.DELIVERY ? (input.deliveryApp !== undefined ? (input.deliveryApp ?? "own") : (order.deliveryApp ?? "own")) : null,
         tableId,
         ...(input.customerName !== undefined && { customerName: input.customerName }),
         ...(input.customerPhone !== undefined && { customerPhone: input.customerPhone }),

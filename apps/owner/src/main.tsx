@@ -14,6 +14,8 @@ import { ShiftControlPage } from "@/features/shift-control/shift-control-page";
 import { RecipesStockPage } from "@/features/recipes-stock/recipes-stock-page";
 import { PurchasingPage } from "@/features/purchasing/purchasing-page";
 import { ReservationsPage } from "@/features/reservations/reservations-page";
+import { SalesPage } from "@/features/sales/sales-page";
+import { MenuPerformancePage } from "@/features/menu-performance/menu-performance-page";
 import { SetupWizardPage } from "@/features/onboarding/setup-wizard-page";
 import { SignupPage } from "@/features/onboarding/signup-page";
 import { PosBillingRoute } from "@/features/pos/pos-billing-route";
@@ -34,8 +36,6 @@ const queryClient = new QueryClient({
 /** Owner screens still to be built; they show a "coming soon" page for now. */
 const UPCOMING_PATHS = [
     "copilot",
-    "sales",
-    "menu-performance",
     "customers",
     "feedback",
     "campaigns",
@@ -83,6 +83,8 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="recipes-stock" element={<RecipesStockPage />} />
                                 <Route path="purchasing" element={<PurchasingPage />} />
                                 <Route path="reservations" element={<ReservationsPage />} />
+                                <Route path="sales" element={<SalesPage />} />
+                                <Route path="menu-performance" element={<MenuPerformancePage />} />
                                 {UPCOMING_PATHS.map((path) => (
                                     <Route key={path} path={path} element={<ComingSoon />} />
                                 ))}

@@ -25,6 +25,8 @@ export interface MenuItem {
 }
 
 export type OrderType = "DINE_IN" | "TAKEAWAY" | "DELIVERY";
+/** Where a delivery order came from (Sales channels and app commission). */
+export type DeliveryApp = "swiggy" | "zomato" | "own";
 export type OrderStatus = "OPEN" | "BILLED" | "COMPLETED" | "CANCELLED";
 
 /** A line of a saved order. */
@@ -54,6 +56,7 @@ export interface OrderDetail {
     orderNumber: string;
     invoiceNumber: string | null;
     orderType: OrderType;
+    deliveryApp?: DeliveryApp | null;
     status: OrderStatus;
     paymentStatus: "UNPAID" | "PARTIALLY_PAID" | "PAID";
     customerName: string | null;

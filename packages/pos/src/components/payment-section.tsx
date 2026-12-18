@@ -28,6 +28,9 @@ interface PaymentSectionProps {
     onReferenceChange: (value: string) => void;
     split: SplitAmounts;
     onSplitChange: (split: SplitAmounts) => void;
+    /** Tip on top of the bill, in rupees (kept out of sales). */
+    tip: string;
+    onTipChange: (value: string) => void;
 }
 
 /**
@@ -48,16 +51,24 @@ function amountText(value: string): string {
  */
 export const PaymentSection = (props: PaymentSectionProps) => {
     const { method, duePaise, cashReceived, split } = props;
-    const upi = useUpiQr(duePaise, method === "upi");
+    const tipPaise = Number(props.tip) > 0 ? toPaise(Number(props.tip)) : 0;
+    const collectPaise = duePaise + tipPaise;
+    const upi = useUpiQr(collectPaise, method === "upi");
 
-    const receivedPaise = cashReceived === "" ? duePaise : toPaise(Number(cashReceived));
-    const changePaise = receivedPaise - duePaise;
+    const receivedPaise = cashReceived === "" ? collectPaise : toPaise(Number(cashReceived));
+    const changePaise = receivedPaise - collectPaise;
     const splitPaise = toPaise(Number(split.cash || 0)) + toPaise(Number(split.upi || 0)) + toPaise(Number(split.card || 0));
     const splitLeft = duePaise - splitPaise;
 
     return (
         <div className="flex flex-col gap-3">
             <ChipSelect size="sm" label="Payment method" items={METHODS} value={method} onChange={(value: PaymentMethod) => props.onMethodChange(value)} />
+            <div className="flex items-end gap-3">
+                <div className="w-36">
+                    <TextField label="Tip (optional)" prefix="₹" inputMode="decimal" placeholder="0" value={props.tip} onChange={(event) => props.onTipChange(amountText(event.target.value))} />
+                </div>
+                {tipPaise > 0 && <span className="pb-3 text-sm text-secondary">Collect {rupees(collectPaise)} · tip isn't part of sales</span>}
+            </div>
 
             {method === "cash" && (
                 <>
@@ -77,7 +88,7 @@ export const PaymentSection = (props: PaymentSectionProps) => {
                                 label="Cash received"
                                 prefix="₹"
                                 inputMode="decimal"
-                                placeholder={String(duePaise / 100)}
+                                placeholder={String(collectPaise / 100)}
                                 value={cashReceived}
                                 onChange={(event) => props.onCashReceivedChange(amountText(event.target.value))}
                             />
@@ -93,14 +104,14 @@ export const PaymentSection = (props: PaymentSectionProps) => {
                 <div className="flex gap-4 rounded-xl bg-secondary p-3">
                     <div className="flex size-32 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-primary p-1">
                         {upi.data ? (
-                            <img src={upi.data.qrDataUrl} alt={`UPI QR for ${rupees(duePaise)}`} className="size-full" />
+                            <img src={upi.data.qrDataUrl} alt={`UPI QR for ${rupees(collectPaise)}`} className="size-full" />
                         ) : (
                             <span className="px-2 text-center text-xs text-tertiary">{duePaise < 100 ? "Add items to show a QR" : upi.isError ? "No QR" : "Making QR…"}</span>
                         )}
                     </div>
                     <div className="flex min-w-0 flex-col gap-1">
                         <span className="text-xs text-tertiary">Scan with any UPI app</span>
-                        <span className="text-2xl font-semibold text-primary tabular-nums">{rupees(duePaise)}</span>
+                        <span className="text-2xl font-semibold text-primary tabular-nums">{rupees(collectPaise)}</span>
                         {upi.data && <span className="truncate text-xs text-tertiary">{upi.data.vpa}</span>}
                         {upi.isError ? (
                             <span className="text-xs text-error-primary">

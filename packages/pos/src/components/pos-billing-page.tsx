@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { Alert, Badge, Button, EmptyState, OrderLine, Select, Tabs, TextField, Toast, Toggle } from "@morfikos/design-system";
+import { Alert, Badge, Button, ChipSelect, EmptyState, OrderLine, Select, Tabs, TextField, Toast, Toggle } from "@morfikos/design-system";
 import {
     DEFAULT_SETTINGS,
     errorCode,
@@ -20,7 +20,7 @@ import { MANAGER_ROLES, usePos } from "../context";
 import { type DiscountInput, calculateBill, rupees, toPaise } from "../pricing";
 import { usePrinting, whatsappBillLink } from "../printing";
 import { type Draft, deleteDraft, loadDrafts, loadRecent, rememberRecent, saveDraft } from "../storage";
-import type { BillView, CartLine, KotTicket, MenuItem, OrderDetail, OrderType, PaymentMethod } from "../types";
+import type { BillView, CartLine, DeliveryApp, KotTicket, MenuItem, OrderDetail, OrderType, PaymentMethod } from "../types";
 import { BillsDialog } from "./bills-dialog";
 import { MenuPanel, canSell } from "./menu-panel";
 import { MoveMergeDialog } from "./move-merge-dialog";
@@ -35,6 +35,15 @@ const ASK_MANAGER = "__ask_manager__";
 /** "Counter / walk-in" in the table picker. */
 const COUNTER = "counter";
 const EMPTY_SPLIT: SplitAmounts = { cash: "", upi: "", card: "" };
+/** Where a parcel order came from: the counter, or a delivery app / own delivery. */
+type ParcelFrom = "counter" | DeliveryApp;
+const PARCEL_FROM = [
+    { value: "counter", label: "Counter" },
+    { value: "swiggy", label: "Swiggy" },
+    { value: "zomato", label: "Zomato" },
+    { value: "own", label: "Own delivery" },
+];
+const APP_LABEL: Record<DeliveryApp, string> = { swiggy: "Swiggy", zomato: "Zomato", own: "Own delivery" };
 /** Reason stored with a discount given at the counter (the API requires one). */
 const COUNTER_DISCOUNT_REASON = "COUNTER";
 /** GST shown on an empty bill (the usual restaurant rate). */
@@ -89,6 +98,7 @@ export const PosBillingPage = () => {
     const isClosed = current ? current.status === "COMPLETED" || current.status === "CANCELLED" : false;
 
     const [orderType, setOrderType] = useState<OrderType>("DINE_IN");
+    const [parcelFrom, setParcelFrom] = useState<ParcelFrom>("counter");
     const [tableId, setTableId] = useState(COUNTER);
     const [customerName, setCustomerName] = useState("");
     const [phone, setPhone] = useState("");
@@ -108,6 +118,7 @@ export const PosBillingPage = () => {
     const [cashReceived, setCashReceived] = useState("");
     const [reference, setReference] = useState("");
     const [split, setSplit] = useState<SplitAmounts>(EMPTY_SPLIT);
+    const [tip, setTip] = useState("");
 
     // ── Screen state ────────────────────────────────────────────────────
     const [busy, setBusy] = useState<string | null>(null);
@@ -126,6 +137,12 @@ export const PosBillingPage = () => {
     const toastId = useRef(0);
 
     const isParcel = orderType !== "DINE_IN";
+    /** The type saved on the order: a parcel from an app or own delivery is a delivery order. */
+    const sendType: OrderType = orderType === "DINE_IN" ? "DINE_IN" : parcelFrom === "counter" ? "TAKEAWAY" : "DELIVERY";
+    const deliveryApp: DeliveryApp | undefined = sendType === "DELIVERY" ? (parcelFrom as DeliveryApp) : undefined;
+    /** Guests of delivery apps don't share their phone. */
+    const phoneRequired = isParcel && settings.phoneRequiredForParcel && parcelFrom !== "swiggy" && parcelFrom !== "zomato";
+    const tipPaise = Number(tip) > 0 ? toPaise(Number(tip)) : 0;
     const phoneDigits = phone.replace(/\D/g, "");
     const guest = useGuestLookup(phoneDigits);
     const discountRupees = Number(discountText) > 0 ? Number(discountText) : 0;
@@ -164,6 +181,7 @@ export const PosBillingPage = () => {
     useEffect(() => {
         if (!current) return;
         setOrderType(current.orderType === "DINE_IN" ? "DINE_IN" : "TAKEAWAY");
+        setParcelFrom(current.orderType === "DELIVERY" ? (current.deliveryApp ?? "own") : "counter");
         setTableId(current.table?.id ?? COUNTER);
         setCustomerName(current.customerName ?? "");
         setPhone((current.customerPhone ?? "").replace(/^\+91/, ""));
@@ -190,6 +208,8 @@ export const PosBillingPage = () => {
         setCashReceived("");
         setReference("");
         setSplit(EMPTY_SPLIT);
+        setTip("");
+        setParcelFrom("counter");
         setPanelError(null);
         setNoteOpen(null);
         setCustomOpen(false);
@@ -338,7 +358,7 @@ export const PosBillingPage = () => {
      */
     const saveOrder = async (sendKot: boolean, print = true): Promise<OrderDetail> => {
         if (!hasItems) throw new Error("Add at least one dish first");
-        if (isParcel && settings.phoneRequiredForParcel && phoneDigits.length !== 10) throw new Error("Enter the guest's 10-digit phone for parcel orders");
+        if (phoneRequired && phoneDigits.length !== 10) throw new Error("Enter the guest's 10-digit phone for parcel orders");
         if (phoneDigits && phoneDigits.length !== 10) throw new Error("Phone number must be 10 digits");
 
         const customerPhone = phoneDigits ? `+91${phoneDigits}` : undefined;
@@ -346,7 +366,8 @@ export const PosBillingPage = () => {
 
         if (!current) {
             result = await actions.createOrder({
-                orderType,
+                orderType: sendType,
+                deliveryApp,
                 tableId: orderType === "DINE_IN" && tableId !== COUNTER ? tableId : undefined,
                 // Guests seated from the live floor (?guests=).
                 guestCount: Number(params.get("guests")) || undefined,
@@ -446,17 +467,19 @@ export const PosBillingPage = () => {
         if (due <= 0) return view;
         const key = (suffix: string) => `${view.id}-${suffix}-${due}`;
 
+        // A tip rides on the (first) payment; it isn't part of the bill.
+        const withTip = tipPaise > 0 ? { tipPaise } : {};
         if (method === "cash") {
-            const tendered = cashReceived === "" ? due : toPaise(Number(cashReceived));
-            if (tendered < due) throw new Error(`Cash received is ${rupees(due - tendered)} short`);
-            await actions.recordPayment(view.id, { method: "cash", amountPaise: due, tenderedPaise: tendered, idempotencyKey: key("cash") });
+            const tendered = cashReceived === "" ? due + tipPaise : toPaise(Number(cashReceived));
+            if (tendered < due + tipPaise) throw new Error(`Cash received is ${rupees(due + tipPaise - tendered)} short${tipPaise ? " (bill + tip)" : ""}`);
+            await actions.recordPayment(view.id, { method: "cash", amountPaise: due, tenderedPaise: Math.max(due, tendered - tipPaise), idempotencyKey: key("cash"), ...withTip });
         } else if (method === "upi" || method === "card") {
-            await actions.recordPayment(view.id, { method, amountPaise: due, ...(reference.trim() && { reference: reference.trim() }), idempotencyKey: key(method) });
+            await actions.recordPayment(view.id, { method, amountPaise: due, ...(reference.trim() && { reference: reference.trim() }), idempotencyKey: key(method), ...withTip });
         } else {
             const parts = (["cash", "upi", "card"] as const).map((part) => ({ part, paise: toPaise(Number(split[part] || 0)) })).filter((entry) => entry.paise > 0);
             const sum = parts.reduce((total, entry) => total + entry.paise, 0);
             if (sum !== due) throw new Error(`Split adds up to ${rupees(sum)}; the bill is ${rupees(due)}`);
-            for (const { part, paise } of parts) await actions.recordPayment(view.id, { method: part, amountPaise: paise, idempotencyKey: key(part) });
+            for (const [index, { part, paise }] of parts.entries()) await actions.recordPayment(view.id, { method: part, amountPaise: paise, idempotencyKey: key(part), ...(index === 0 ? withTip : {}) });
         }
 
         return actions.getBill(view.id);
@@ -509,7 +532,7 @@ export const PosBillingPage = () => {
     const onSaveDraft = () => {
         if (current) return void onHold();
         if (cart.length === 0) return;
-        const draft: Draft = { id: `${Date.now()}`, savedAt: new Date().toISOString(), orderType, tableId, customerName, phone, orderNote, lines: cart };
+        const draft: Draft = { id: `${Date.now()}`, savedAt: new Date().toISOString(), orderType: sendType, deliveryApp: deliveryApp ?? null, tableId, customerName, phone, orderNote, lines: cart };
         saveDraft(branchId, draft);
         setDrafts(loadDrafts(branchId));
         notify({ title: "Draft saved on this device", description: "Find it in Bills → Held & drafts." });
@@ -672,7 +695,12 @@ export const PosBillingPage = () => {
                             : isParcel
                               ? "Takeaway and fast counter pickup orders"
                               : "Table and counter seating orders in the café"}
+                        {current?.orderType === "DELIVERY" ? ` · ${APP_LABEL[current.deliveryApp ?? "own"]}` : ""}
                     </p>
+
+                    {isParcel && !current && (
+                        <ChipSelect size="sm" label="Order from" items={PARCEL_FROM} value={parcelFrom} onChange={(value: ParcelFrom) => setParcelFrom(value)} />
+                    )}
 
                     {!isParcel && (
                         <div className="flex items-end gap-2">
@@ -693,7 +721,7 @@ export const PosBillingPage = () => {
                             inputMode="numeric"
                             placeholder="10-digit phone"
                             value={phone}
-                            required={isParcel && settings.phoneRequiredForParcel}
+                            required={phoneRequired}
                             onChange={(event) => setPhone(event.target.value.replace(/\D/g, "").slice(0, 10))}
                         />
                     </div>
@@ -862,6 +890,8 @@ export const PosBillingPage = () => {
                             onReferenceChange={setReference}
                             split={split}
                             onSplitChange={setSplit}
+                            tip={tip}
+                            onTipChange={setTip}
                         />
                     )}
                 </div>
@@ -940,7 +970,8 @@ export const PosBillingPage = () => {
                 onResumeOrder={openOrder}
                 onResumeDraft={(draft) => {
                     resetPanel();
-                    setOrderType(draft.orderType);
+                    setOrderType(draft.orderType === "DINE_IN" ? "DINE_IN" : "TAKEAWAY");
+                    setParcelFrom(draft.orderType === "DELIVERY" ? (draft.deliveryApp ?? "own") : "counter");
                     setTableId(draft.tableId);
                     setCustomerName(draft.customerName);
                     setPhone(draft.phone);

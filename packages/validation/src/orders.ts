@@ -3,6 +3,9 @@ import { z } from "zod";
 /** How the order is served. TAKEAWAY is a parcel order. */
 export const ORDER_TYPES = ["DINE_IN", "TAKEAWAY", "DELIVERY"] as const;
 
+/** Where a delivery order came from. */
+export const DELIVERY_APPS = ["swiggy", "zomato", "own"] as const;
+
 export const ORDER_STATUSES = ["OPEN", "BILLED", "COMPLETED", "CANCELLED"] as const;
 
 export const PAYMENT_STATUSES = ["UNPAID", "PARTIALLY_PAID", "PAID"] as const;
@@ -64,6 +67,8 @@ export const paymentSchema = z
     tenderedAmount: moneySchema.optional(),
     /** UPI/card transaction reference. */
     reference: z.string().trim().max(100).optional(),
+    /** Tip on top of the bill (kept out of sales). */
+    tip: moneySchema.optional(),
   })
   .refine((payment) => payment.tenderedAmount === undefined || payment.method === "CASH", {
     message: "tenderedAmount is only allowed for cash payments",
@@ -84,6 +89,8 @@ export const createOrderSchema = z
   .object({
     branchId: z.uuid(),
     orderType: z.enum(ORDER_TYPES).default("DINE_IN"),
+    /** Delivery orders: which app (or own delivery) it came from. */
+    deliveryApp: z.enum(DELIVERY_APPS).optional(),
     /** Omit for a counter / walk-in order. */
     tableId: z.uuid().optional(),
     /** Guests seated at the table (covers). */
@@ -103,6 +110,10 @@ export const createOrderSchema = z
     message: "A table can only be set for dine-in orders",
     path: ["tableId"],
   })
+  .refine((data) => data.deliveryApp === undefined || data.orderType === "DELIVERY", {
+    message: "A delivery app can only be set for delivery orders",
+    path: ["deliveryApp"],
+  })
   .refine(
     (data) =>
       data.payments === undefined || data.action === "BILL" || data.action === "KOT_BILL",
@@ -115,6 +126,8 @@ export const createOrderSchema = z
 export const updateOrderSchema = z
   .object({
     orderType: z.enum(ORDER_TYPES).optional(),
+    /** Delivery app; null clears it. */
+    deliveryApp: z.enum(DELIVERY_APPS).nullable().optional(),
     /** null moves the order to the counter. */
     tableId: z.uuid().nullable().optional(),
     customerName: customerNameSchema.nullable().optional(),
