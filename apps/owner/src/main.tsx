@@ -13,6 +13,7 @@ import { PlansPage } from "@/features/onboarding/plans-page";
 import { ShiftControlPage } from "@/features/shift-control/shift-control-page";
 import { RecipesStockPage } from "@/features/recipes-stock/recipes-stock-page";
 import { PurchasingPage } from "@/features/purchasing/purchasing-page";
+import { ReservationsPage } from "@/features/reservations/reservations-page";
 import { SetupWizardPage } from "@/features/onboarding/setup-wizard-page";
 import { SignupPage } from "@/features/onboarding/signup-page";
 import { PosBillingRoute } from "@/features/pos/pos-billing-route";
@@ -37,7 +38,6 @@ const UPCOMING_PATHS = [
     "menu-performance",
     "customers",
     "feedback",
-    "reservations",
     "campaigns",
     "offers",
     "loyalty",
@@ -82,6 +82,7 @@ createRoot(document.getElementById("root")!).render(
                                 <Route path="shift-control" element={<ShiftControlPage />} />
                                 <Route path="recipes-stock" element={<RecipesStockPage />} />
                                 <Route path="purchasing" element={<PurchasingPage />} />
+                                <Route path="reservations" element={<ReservationsPage />} />
                                 {UPCOMING_PATHS.map((path) => (
                                     <Route key={path} path={path} element={<ComingSoon />} />
                                 ))}

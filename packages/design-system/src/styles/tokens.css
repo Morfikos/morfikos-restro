@@ -34,6 +34,11 @@
   --map-plant-edge: #2f6b37; /* Floor map: plant rim. */
   --map-window: #cfe5f3; /* Floor map: windows. */
   --map-mat: #8a8277; /* Floor map: entrance door mat. */
+  --chat-bg: #efe7dd; /* WhatsApp thread: chat background. */
+  --chat-in: #ffffff; /* WhatsApp thread: message from the guest. */
+  --chat-out: #d9fdd3; /* WhatsApp thread: message from the café. */
+  --chat-ink: #111111; /* WhatsApp thread: message text. */
+  --chat-meta: #667781; /* WhatsApp thread: time and sender under a message. */
   --rds-shadow-sm: 0 1px 2px rgba(31, 27, 22, 0.05); /* Cards and the selected tab. Barely there. */
   --rds-shadow-md: 0 8px 24px rgba(31, 27, 22, 0.08); /* Menus, dropdowns, date picker, toasts. */
   --rds-shadow-lg: 0 24px 48px rgba(31, 27, 22, 0.14); /* Dialogs. */
@@ -74,6 +79,11 @@
   --map-plant-edge: #22512a;
   --map-window: #2b4252;
   --map-mat: #4f4a44;
+  --chat-bg: #0b141a;
+  --chat-in: #202c33;
+  --chat-out: #005c4b;
+  --chat-ink: #e9edef;
+  --chat-meta: #8696a0;
   --rds-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.4);
   --rds-shadow-md: 0 8px 24px rgba(0, 0, 0, 0.5);
   --rds-shadow-lg: 0 24px 48px rgba(0, 0, 0, 0.6);

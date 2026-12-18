@@ -34,6 +34,7 @@ import { onboardingRoutes } from "./modules/onboarding/routes.js";
 import { shiftControlRoutes } from "./modules/shift-control/routes.js";
 import { recipesStockRoutes } from "./modules/inventory/recipes-stock-routes.js";
 import { purchasingRoutes } from "./modules/inventory/purchasing-routes.js";
+import { reservationRoutes } from "./modules/reservations/routes.js";
 import {
   MAX_IMAGE_BYTES,
   UPLOADS_URL_PREFIX,
@@ -97,6 +98,7 @@ export function buildApp() {
   app.register(shiftControlRoutes);
   app.register(recipesStockRoutes);
   app.register(purchasingRoutes);
+  app.register(reservationRoutes);
   app.get("/api/health", async () => {
     return { ok: true };
   });

@@ -4,7 +4,7 @@ import { z } from "zod";
 export const LIVE_TABLE_STATUSES = ["free", "eating", "bill_asked", "reserved", "out_of_service"] as const;
 
 /** Reservation states. */
-export const RESERVATION_STATUSES = ["booked", "seated", "cancelled", "no_show"] as const;
+export const RESERVATION_STATUSES = ["pending", "booked", "arrived", "seated", "left", "cancelled", "no_show"] as const;
 
 export const liveFloorParamsSchema = z.object({
   branchId: z.uuid(),

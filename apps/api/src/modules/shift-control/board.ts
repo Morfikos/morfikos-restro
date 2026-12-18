@@ -103,7 +103,7 @@ export async function getShiftBoard(actor: ShiftControlActor, branchId: string) 
     prisma.cashCount.findFirst({ where: { branchId, createdAt: { gte: dayStart } }, orderBy: { createdAt: "desc" } }),
     prisma.staffActivity.findMany({ where: { branchId, kind: "cash", createdAt: { gte: dayStart } }, orderBy: { createdAt: "desc" }, select: { actorName: true, createdAt: true } }),
     prisma.tableReservation.findMany({
-      where: { branchId, reservedFor: { gte: new Date(nowMs - 30 * MINUTE), lt: dayEnd }, status: { in: ["booked", "seated"] } },
+      where: { branchId, reservedFor: { gte: new Date(nowMs - 30 * MINUTE), lt: dayEnd }, status: { in: ["pending", "booked", "arrived", "seated"] } },
       orderBy: { reservedFor: "asc" },
       take: 12,
       select: { id: true, guestName: true, guests: true, reservedFor: true, status: true, note: true, tableId: true, table: { select: { name: true } } },
@@ -228,7 +228,7 @@ export async function getShiftBoard(actor: ShiftControlActor, branchId: string) 
 
   const bookingsByTable = new Map<string, Date>();
   for (const booking of reservations) {
-    if (booking.tableId && booking.status === "booked" && !bookingsByTable.has(booking.tableId)) bookingsByTable.set(booking.tableId, booking.reservedFor);
+    if (booking.tableId && ["pending", "booked", "arrived"].includes(booking.status) && !bookingsByTable.has(booking.tableId)) bookingsByTable.set(booking.tableId, booking.reservedFor);
   }
   for (const order of activeOrders) {
     if (!order.table) continue;

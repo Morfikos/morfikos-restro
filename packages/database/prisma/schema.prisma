@@ -63,6 +63,7 @@ model User {
   paymentRequestsCreated      PaymentRequest[]     @relation("PaymentRequestCreatedBy")
   tablesServed                DiningTable[]        @relation("TableWaiter")
   tableReservationsCreated    TableReservation[]   @relation("TableReservationCreatedBy")
+  eventEnquiriesOwned         EventEnquiry[]       @relation("EventEnquiryOwner")
   staffAttendance             StaffAttendance[]    @relation("StaffAttendanceUser")
 }
 
@@ -177,6 +178,8 @@ model Branch {
   paymentSettings PaymentSettings?
   paymentRequests PaymentRequest[]
   staffAttendance StaffAttendance[]
+  reservationWaitlist ReservationWaitlist[]
+  eventEnquiries      EventEnquiry[]
 
   @@index([organizationId])
   @@index([organizationId, status])
@@ -1801,11 +1804,32 @@ model TableReservation {
   guests          Int          @default(2)
   reservedFor     DateTime
   durationMinutes Int          @default(90)
-  /// booked | seated | cancelled | no_show
+  /// pending | booked (confirmed) | arrived | seated | left | cancelled | no_show
   status          String       @default("booked")
   note            String?
   createdById     String?
   seatedAt        DateTime?
+  /// Phone | WhatsApp | Café page | Walk-in | Enquiry
+  source          String       @default("Phone")
+  /// Birthday | Anniversary | Business | Date
+  occasion        String?
+  /// Window | Outdoor | Quiet | Near play area
+  seatingPrefs    String[]     @default([])
+  highChair       Boolean      @default(false)
+  allergies       String?
+  /// e.g. "₹ 2,000" or "₹ 200 per guest"; null = no deposit.
+  depositLabel    String?
+  depositPaid     Boolean      @default(false)
+  preOrdered      Boolean      @default(false)
+  /// Extra tables joined to tableId for big groups ("T9 + T10").
+  joinedTableIds  String[]     @default([])
+  /// confirmation_sent | guest_confirmed | reminder_sent | done
+  messageState    String       @default("confirmation_sent")
+  reminderSentAt  DateTime?
+  arrivedAt       DateTime?
+  leftAt          DateTime?
+  /// The event enquiry this booking came from.
+  enquiryId       String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1815,6 +1839,90 @@ model TableReservation {
 
   @@index([branchId, reservedFor])
   @@index([tableId, reservedFor])
+  @@index([branchId, status])
+}
+
+/// A walk-in waiting for a table (Reservations → Waitlist).
+model ReservationWaitlist {
+  id             String    @id @default(uuid())
+  organizationId String
+  branchId       String
+  guestName      String
+  guestPhone     String?
+  guests         Int       @default(2)
+  source         String    @default("Walk-in")
+  note           String?
+  /// waiting | seated | removed
+  status         String    @default("waiting")
+  /// "Table ready" sent; the table is held for 10 minutes from here.
+  notifiedAt     DateTime?
+  heldTableId    String?
+  seatedAt       DateTime?
+  reservationId  String?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+  branch         Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, status])
+}
+
+/// A party, corporate or catering enquiry (Reservations → Event enquiries).
+model EventEnquiry {
+  id             String           @id @default(uuid())
+  organizationId String
+  branchId       String
+  name           String
+  phone          String?
+  email          String?
+  /// Party | Birthday | Corporate | Catering
+  eventType      String           @default("Party")
+  /// "Team lunch for 30".
+  title          String
+  /// Event day, YYYY-MM-DD.
+  eventDate      String?
+  guests         Int              @default(10)
+  budget         String?
+  foodPreference String?
+  notes          String?
+  /// Café page | Instagram link | Google | WhatsApp bot | WhatsApp | Phone
+  source         String           @default("Café page")
+  /// new | replied | quote_sent | booked | lost
+  stage          String           @default("new")
+  ownerId        String?
+  setMenu        String?
+  /// Rupees per head for the quote.
+  perHead        Int?
+  advancePercent Int              @default(25)
+  /// null | sent | viewed | accepted
+  quoteStatus    String?
+  quoteSentAt    DateTime?
+  lostReason     String?
+  repliedAt      DateTime?
+  reservationId  String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+  branch         Branch           @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  owner          User?            @relation("EventEnquiryOwner", fields: [ownerId], references: [id], onDelete: SetNull)
+  messages       EnquiryMessage[]
+
+  @@index([branchId, stage])
+}
+
+/// One WhatsApp-style message on an enquiry.
+model EnquiryMessage {
+  id          String       @id @default(uuid())
+  enquiryId   String
+  /// in (from the guest) | out (from the café)
+  direction   String       @default("out")
+  /// text | quote
+  kind        String       @default("text")
+  body        String
+  createdById String?
+  createdAt   DateTime     @default(now())
+  enquiry     EventEnquiry @relation(fields: [enquiryId], references: [id], onDelete: Cascade)
+
+  @@index([enquiryId, createdAt])
 }
 
 /// One scan of a QR code: a table's, or the branch's main menu QR (no table).

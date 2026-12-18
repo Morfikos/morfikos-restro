@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Route, Routes } from "react-router";
+import { EnquiryPage } from "@/features/enquiry/enquiry-page";
 import { BranchMenuPage } from "@/features/menu/branch-menu-page";
 import { TablePage } from "@/features/table/table-page";
 import { LandingPage } from "@/pages/landing-page";
@@ -29,6 +30,8 @@ createRoot(document.getElementById("root")!).render(
                             <Route path="/t/:qrCode" element={<TablePage />} />
                             {/* The main menu QR opens /m/<branchId> (read-only menu). */}
                             <Route path="/m/:branchId" element={<BranchMenuPage />} />
+                            {/* Party & catering enquiry link: /enquire/<branchId>. */}
+                            <Route path="/enquire/:branchId" element={<EnquiryPage />} />
                             <Route path="*" element={<NotFound />} />
                         </Routes>
                     </RouteProvider>

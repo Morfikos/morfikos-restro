@@ -202,7 +202,7 @@ export async function getLiveFloor(actor: LiveFloorActor, branchId: string) {
       },
     }),
     prisma.tableReservation.findMany({
-      where: { branchId, status: "booked", reservedFor: { gte: dayStart, lte: dayEnd } },
+      where: { branchId, status: { in: ["pending", "booked", "arrived"] }, reservedFor: { gte: dayStart, lte: dayEnd } },
       orderBy: { reservedFor: "asc" },
       select: { id: true, tableId: true, guestName: true, guestPhone: true, guests: true, reservedFor: true, durationMinutes: true, note: true },
     }),
