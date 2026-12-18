@@ -1,7 +1,7 @@
 import ExcelJS from "exceljs";
 import { InventoryServiceErrorCode } from "@morfikos/auth";
 import { prisma } from "@morfikos/database";
-import type { AddRecipeInput, CreatePurchaseOrderInput, RestockSuggestedInput } from "@morfikos/validation";
+import type { AddRecipeInput, RestockSuggestedInput } from "@morfikos/validation";
 import { createInventoryItem, createPurchase, createStockCount, InventoryServiceError, saveRecipe, updateBranchStock, updateInventoryItem, type InventoryActor } from "./service.js";
 
 const MANAGER_ROLES = new Set(["owner", "manager", "admin"]);
@@ -82,71 +82,7 @@ export async function addRecipe(actor: InventoryActor, branchId: string, input: 
   return { menuItemId };
 }
 
-/** Indian mobile → wa.me digits. */
-function whatsappDigits(phone: string | null): string | null {
-  if (!phone) return null;
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) return `91${digits}`;
-  if (digits.length === 12 && digits.startsWith("91")) return digits;
-  return digits.length >= 8 ? digits : null;
-}
-
-/**
- * "Create purchase order": saves the order as sent and, for WhatsApp,
- * returns a link that opens the supplier's chat with the order typed in.
- */
-export async function createPurchaseOrder(actor: InventoryActor, branchId: string, input: CreatePurchaseOrderInput) {
-  const branch = await managerBranch(actor, branchId);
-  const [supplier, items, organization] = await Promise.all([
-    prisma.supplier.findFirst({ where: { id: input.supplierId, organizationId: actor.organizationId }, select: { id: true, name: true, phone: true } }),
-    prisma.inventoryItem.findMany({ where: { id: { in: input.lines.map((line) => line.inventoryItemId) }, organizationId: actor.organizationId }, select: { id: true, name: true, unit: true } }),
-    prisma.organization.findUnique({ where: { id: actor.organizationId }, select: { name: true } }),
-  ]);
-  if (!supplier) throw new InventoryServiceError(InventoryServiceErrorCode.SUPPLIER_NOT_FOUND, "Supplier not found");
-  if (items.length !== new Set(input.lines.map((line) => line.inventoryItemId)).size) {
-    throw new InventoryServiceError(InventoryServiceErrorCode.INVENTORY_ITEM_NOT_FOUND, "One of the ingredients wasn’t found");
-  }
-
-  const total = input.lines.reduce((sum, line) => sum + line.quantity * line.unitCost, 0);
-  const order = await prisma.$transaction(async (tx) => {
-    const last = await tx.purchaseOrder.findFirst({ where: { branchId }, orderBy: { poNumber: "desc" }, select: { poNumber: true } });
-    return tx.purchaseOrder.create({
-      data: {
-        organizationId: actor.organizationId,
-        branchId,
-        poNumber: (last?.poNumber ?? 0) + 1,
-        supplierId: supplier.id,
-        status: "sent",
-        sentAt: new Date(),
-        sentVia: input.sendVia === "whatsapp" ? "whatsapp" : "other",
-        totalCost: Math.round(total * 100) / 100,
-        notes: input.notes ?? null,
-        createdById: actor.userId,
-        lines: { create: input.lines.map((line) => ({ inventoryItemId: line.inventoryItemId, orderedQuantity: line.quantity, unitCost: line.unitCost })) },
-      },
-      select: { id: true, poNumber: true },
-    });
-  });
-
-  const unitOf = (id: string) => (items.find((item) => item.id === id)?.unit ?? "").toLowerCase().replace(/^l$/, "L");
-  const text = [
-    `Purchase order PO-${order.poNumber} from ${organization?.name ?? "us"} (${branch.name})`,
-    "",
-    ...input.lines.map((line) => `• ${items.find((item) => item.id === line.inventoryItemId)?.name}: ${Math.round(line.quantity * 1000) / 1000} ${unitOf(line.inventoryItemId)}`),
-    "",
-    `Approx. total ₹${Math.round(total).toLocaleString("en-IN")}. Please confirm delivery time.`,
-  ].join("\n");
-  const digits = whatsappDigits(supplier.phone);
-
-  return {
-    id: order.id,
-    poNumber: order.poNumber,
-    supplier: supplier.name,
-    total,
-    whatsappUrl: input.sendVia === "whatsapp" ? (digits ? `https://wa.me/${digits}?text=${encodeURIComponent(text)}` : `https://wa.me/?text=${encodeURIComponent(text)}`) : null,
-    supplierHasPhone: Boolean(digits),
-  };
-}
+export { createPurchaseOrder } from "./purchasing.js";
 
 /**
  * "Restock suggested": adds each selected ingredient's suggested quantity

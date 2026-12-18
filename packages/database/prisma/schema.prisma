@@ -1274,6 +1274,7 @@ model InventoryItem {
   isInHouse      Boolean           @default(false)
   defaultSupplier Supplier?        @relation("SupplierDefaultItems", fields: [defaultSupplierId], references: [id], onDelete: SetNull)
   orderLines     PurchaseOrderLine[]
+  standingOrders StandingOrder[]
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @updatedAt
   organization   Organization      @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -1317,11 +1318,18 @@ model Supplier {
   gstin          String?
   address        String?
   notes          String?
+  /// What they supply, e.g. "Vegetables, paneer, chicken".
+  itemsNote      String?
+  /// Credit 2 days | Credit 7 days | Bank · 15 days | Cash on delivery | UPI on order
+  paymentTerms   String?
+  /// e.g. "Same day", "Next day", "Daily 7 am".
+  deliveryNote   String?
   isActive       Boolean      @default(true)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
   organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   purchases      Purchase[]
+  standingOrders StandingOrder[]
   defaultItems   InventoryItem[] @relation("SupplierDefaultItems")
   purchaseOrders PurchaseOrder[]
 
@@ -1340,6 +1348,8 @@ model Purchase {
   businessDate   String
   totalCost      Decimal         @db.Decimal(14, 2)
   notes          String?
+  /// The purchase order this delivery was received against.
+  purchaseOrderId String?
   createdById    String
   createdAt      DateTime        @default(now())
   organization   Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
@@ -2055,8 +2065,18 @@ model PurchaseOrder {
   expectedAt     DateTime?
   paymentTerms   String?
   notes          String?
-  /// Estimated total at the ordered prices, in rupees.
+  /// Estimated total at the ordered prices, in rupees (before GST).
   totalCost      Decimal             @default(0) @db.Decimal(14, 2)
+  gstPercent     Decimal             @default(5) @db.Decimal(5, 2)
+  /// manual | suggested | standing | reorder
+  source         String              @default("manual")
+  payDueAt       DateTime?
+  paidAt         DateTime?
+  /// upi | bank | cash | cheque
+  paidMethod     String?
+  paidRef        String?
+  /// Photo or PDF of the supplier bill.
+  billUrl        String?
   sentAt         DateTime?
   /// whatsapp | phone | email | other
   sentVia        String?
@@ -2082,9 +2102,36 @@ model PurchaseOrderLine {
   receivedQuantity Decimal       @default(0) @db.Decimal(14, 3)
   /// Expected cost of one unit, in rupees.
   unitCost         Decimal       @db.Decimal(14, 4)
+  /// Price on the supplier bill, when it differs.
+  billedUnitCost   Decimal?      @db.Decimal(14, 4)
+  /// short | damaged | wrong_item | quality
+  issue            String?
   purchaseOrder    PurchaseOrder @relation(fields: [purchaseOrderId], references: [id], onDelete: Cascade)
   inventoryItem    InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
 
   @@index([purchaseOrderId])
   @@index([inventoryItemId])
+}
+
+/// A repeating order (e.g. milk every morning); tomorrow's PO is made the evening before.
+model StandingOrder {
+  id              String        @id @default(uuid())
+  organizationId  String
+  branchId        String
+  supplierId      String
+  inventoryItemId String
+  /// In the item's unit.
+  quantity        Decimal       @db.Decimal(14, 3)
+  /// daily | weekdays | mwf | saturday
+  repeat          String        @default("daily")
+  active          Boolean       @default(true)
+  /// Business date (YYYY-MM-DD) the last PO was made for.
+  lastRunFor      String?
+  createdById     String
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  supplier        Supplier      @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  inventoryItem   InventoryItem @relation(fields: [inventoryItemId], references: [id], onDelete: Cascade)
+
+  @@index([branchId, active])
 }

@@ -33,6 +33,12 @@ export const createPurchaseOrderSchema = z.object({
   /** "whatsapp": also open WhatsApp with the order for the supplier. */
   sendVia: z.enum(["whatsapp", "none"]).default("whatsapp"),
   notes: z.string().trim().max(300).optional(),
+  /** "draft" saves without sending. */
+  status: z.enum(["draft", "sent"]).default("sent"),
+  expectedAt: z.iso.datetime({ offset: true }).nullable().optional(),
+  paymentTerms: z.string().trim().min(1).max(60).optional(),
+  gstPercent: z.number().min(0).max(28).default(5),
+  source: z.enum(["manual", "suggested", "reorder", "standing"]).default("manual"),
 });
 
 /** "Restock suggested": add the suggested quantities as deliveries. */

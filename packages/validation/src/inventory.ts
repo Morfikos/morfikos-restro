@@ -245,6 +245,9 @@ const supplierShape = {
     .regex(/^\d{2}[A-Z]{5}\d{4}[A-Z][A-Z\d]Z[A-Z\d]$/, "Enter a valid GSTIN"),
   address: z.string().trim().min(1).max(300),
   notes: noteSchema,
+  itemsNote: z.string().trim().min(1).max(200),
+  paymentTerms: z.string().trim().min(1).max(60),
+  deliveryNote: z.string().trim().min(1).max(60),
 };
 
 export const createSupplierSchema = z.object({
@@ -255,6 +258,9 @@ export const createSupplierSchema = z.object({
   gstin: supplierShape.gstin.optional(),
   address: supplierShape.address.optional(),
   notes: supplierShape.notes.optional(),
+  itemsNote: supplierShape.itemsNote.optional(),
+  paymentTerms: supplierShape.paymentTerms.optional(),
+  deliveryNote: supplierShape.deliveryNote.optional(),
 });
 
 export const updateSupplierSchema = z
@@ -266,6 +272,9 @@ export const updateSupplierSchema = z
     gstin: supplierShape.gstin.nullable().optional(),
     address: supplierShape.address.nullable().optional(),
     notes: supplierShape.notes.nullable().optional(),
+    itemsNote: supplierShape.itemsNote.nullable().optional(),
+    paymentTerms: supplierShape.paymentTerms.nullable().optional(),
+    deliveryNote: supplierShape.deliveryNote.nullable().optional(),
     isActive: z.boolean().optional(),
   })
   .refine((data) => Object.keys(data).length > 0, {
