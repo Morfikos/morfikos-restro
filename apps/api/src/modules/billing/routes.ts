@@ -5,6 +5,7 @@ import {
   listBillsController,
   getBillController,
   applyBillDiscountController,
+  setBillServiceChargeController,
   recordBillPaymentController,
   settleBillController,
   cancelBillController,
@@ -58,6 +59,16 @@ export async function billingRoutes(app: FastifyInstance) {
     "/api/v1/branches/:branchId/bills/:billId",
     { preHandler: authenticate },
     getBillController,
+  );
+
+  /**
+   * Sets or removes the bill's service charge (dine-in).
+   * POST /api/v1/branches/:branchId/bills/:billId/service-charge
+   */
+  app.post<BillRoute>(
+    "/api/v1/branches/:branchId/bills/:billId/service-charge",
+    { preHandler: authenticate },
+    setBillServiceChargeController,
   );
 
   /**

@@ -428,6 +428,7 @@ export async function bumpKitchenTicketController(
       organizationId,
       getBranchIds(request),
       parsedBody.data,
+      getAuthContext(request)?.userId ?? null,
     );
 
     if (!ticket) {

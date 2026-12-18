@@ -5,6 +5,7 @@ import type { UserRole } from "@morfikos/auth";
 
 import {
   applyBillDiscountSchema,
+  billServiceChargeSchema,
   billParamsSchema,
   billingBranchParamsSchema,
   cancelBillSchema,
@@ -30,6 +31,7 @@ import {
 
 import {
   applyBillDiscount,
+  setBillServiceCharge,
   cancelBill,
   createBill,
   createCreditNote,
@@ -566,6 +568,59 @@ export async function applyBillDiscountController(
 }
 
 /**
+ * Sets or removes a bill's service charge.
+ *
+ * @param request - The incoming request containing the bill and rate.
+ * @param reply - The Fastify reply instance.
+ * @returns The updated bill or an error response.
+ */
+export async function setBillServiceChargeController(
+  request: BillRequest,
+  reply: FastifyReply,
+) {
+  const parsedParams = billParamsSchema.safeParse(request.params);
+
+  if (!parsedParams.success) {
+    return sendValidationError(reply, parsedParams.error);
+  }
+
+  const actor = authorizeBillingRequest(request, reply, parsedParams.data.branchId);
+
+  if (!actor) {
+    return reply;
+  }
+
+  const parsedBody = billServiceChargeSchema.safeParse(request.body);
+
+  if (!parsedBody.success) {
+    return sendValidationError(reply, parsedBody.error);
+  }
+
+  try {
+    const bill = await setBillServiceCharge(
+      actor,
+      parsedParams.data.branchId,
+      parsedParams.data.billId,
+      parsedBody.data.ratePercent,
+    );
+
+    if (!bill) {
+      return sendBillNotFound(reply);
+    }
+
+    return sendSuccess(reply, 200, "Service charge updated", bill);
+  } catch (error: unknown) {
+    const handled = handleBillingServiceError(error, reply);
+
+    if (handled) {
+      return handled;
+    }
+
+    return sendUnexpectedError(request, reply, error, "Failed to update the service charge");
+  }
+}
+
+/**
  * Records a payment on a bill.
  *
  * @param request - The incoming request containing the bill and payment.
@@ -765,7 +820,8 @@ export async function createCreditNoteController(
     request,
     reply,
     parsedParams.data.branchId,
-    BILLING_MANAGER_ROLES,
+    // Refunds follow the role's permission and limit (checked in the service).
+    BILLING_STAFF_ROLES,
   );
 
   if (!actor) {

@@ -148,7 +148,7 @@ function authorizeReportRequest(
     return null;
   }
 
-  if (!hasRole(context, REPORT_ROLES)) {
+  if (!hasRole(context, REPORT_ROLES) && !request.staffGranted) {
     sendForbidden(reply);
     return null;
   }

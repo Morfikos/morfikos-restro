@@ -4,6 +4,7 @@ import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  pinLoginSchema,
   logoutSchema,
   refreshTokenSchema,
   resetPasswordSchema,
@@ -162,6 +163,32 @@ export async function loginController(
     return sendSuccess(reply, HTTP_STATUS.OK, AUTH_MESSAGES.LOGIN_SUCCESS, result);
   } catch (error: unknown) {
     return handleAuthError(request, reply, error, "Failed to log in user");
+  }
+}
+
+/**
+ * Logs a staff member in with phone and PIN (staff app).
+ *
+ * @param request - The request containing phone, PIN and remember-me.
+ * @param reply - The Fastify reply instance.
+ * @returns Tokens and user info, or an error response.
+ */
+export async function pinLoginController(
+  request: FastifyRequest,
+  reply: FastifyReply,
+) {
+  const parsed = pinLoginSchema.safeParse(request.body);
+
+  if (!parsed.success) {
+    return sendValidationFailed(reply, parsed.error);
+  }
+
+  try {
+    const result = await authService.loginWithPin(parsed.data);
+
+    return sendSuccess(reply, HTTP_STATUS.OK, AUTH_MESSAGES.LOGIN_SUCCESS, result);
+  } catch (error: unknown) {
+    return handleAuthError(request, reply, error, "Failed to log in with PIN");
   }
 }
 

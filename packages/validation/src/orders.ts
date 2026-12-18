@@ -86,6 +86,8 @@ export const createOrderSchema = z
     orderType: z.enum(ORDER_TYPES).default("DINE_IN"),
     /** Omit for a counter / walk-in order. */
     tableId: z.uuid().optional(),
+    /** Guests seated at the table (covers). */
+    guestCount: z.number().int().min(1).max(100).optional(),
     customerName: customerNameSchema.optional(),
     customerPhone: customerPhoneSchema.optional(),
     note: noteSchema.optional(),
@@ -143,6 +145,8 @@ export const updateOrderItemSchema = z
 export const removeOrderItemSchema = z.object({
   /** Required when voiding an item that was already sent to the kitchen. */
   reason: z.string().trim().min(3).max(300).optional(),
+  /** A manager's PIN when the person can't void on their own. */
+  managerPin: z.string().regex(/^\d{4,6}$/).optional(),
 });
 
 export const billOrderSchema = z.object({

@@ -15,6 +15,7 @@ import {
 import type {
   ChangePasswordInput,
   LoginInput,
+  PinLoginInput,
   ResetPasswordInput,
   SetManagerPinInput,
   SignupInput,
@@ -24,6 +25,7 @@ import type { AuthContext } from "../../utils/auth-helpers.js";
 import { HTTP_STATUS } from "../../utils/http-status.js";
 import { sendPasswordResetEmail } from "../../utils/mailer.js";
 import { isPrismaUniqueConstraintError } from "../../utils/prisma-errors.js";
+import { clockInOnSignIn } from "../staff/attendance.js";
 import {
   ACCESS_TOKEN_EXPIRY_SECONDS,
   ASSIGNABLE_ROLES,
@@ -37,6 +39,9 @@ import {
 } from "./constants.js";
 
 const MS_PER_MINUTE = 60 * 1000;
+
+/** Wrong PIN attempts per phone, to lock out guessing. */
+const pinFailures = new Map<string, { count: number; lockedUntil: number }>();
 const MS_PER_DAY = 24 * 60 * MS_PER_MINUTE;
 
 /**
@@ -454,6 +459,129 @@ export class AuthService {
         },
       }),
     ]);
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        organizations: accessContext.organizations,
+        branches: accessContext.branchIds,
+      },
+    };
+  }
+
+  /**
+   * Signs a user in without a password, after another check proved who they
+   * are (a WhatsApp/SMS code or Google). Issues the same tokens as {@link login}.
+   *
+   * @param user - The user to sign in.
+   * @param rememberMe - Keep the refresh token for 30 days instead of 7.
+   * @returns Tokens and the user's organization and branch access.
+   */
+  async issueSession(user: { id: string; name: string; role: Role }, rememberMe = true) {
+    const accessContext = await getAccessContext(user.id);
+    const accessToken = await signAccessToken(user, accessContext);
+    const refreshToken = generateRefreshToken();
+    const refreshLifetimeDays = rememberMe ? REMEMBER_ME_REFRESH_TOKEN_EXPIRY_DAYS : REFRESH_TOKEN_EXPIRY_DAYS;
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+      prisma.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          expiresAt: new Date(Date.now() + refreshLifetimeDays * MS_PER_DAY),
+        },
+      }),
+    ]);
+
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: ACCESS_TOKEN_EXPIRY_SECONDS,
+      user: {
+        id: user.id,
+        name: user.name,
+        role: user.role,
+        organizations: accessContext.organizations,
+        branches: accessContext.branchIds,
+      },
+    };
+  }
+
+  /**
+   * Signs a staff member in with their phone number and PIN (staff app),
+   * and clocks them in at their first outlet. Five wrong PINs lock the
+   * number for 10 minutes.
+   *
+   * @param input - Validated phone (E.164), PIN and remember-me flag.
+   * @returns Tokens and the user's organization and branch access.
+   * @throws AuthServiceError When the PIN is wrong, the number is locked or the account is inactive.
+   */
+  async loginWithPin(input: PinLoginInput) {
+    const lock = pinFailures.get(input.phone);
+    if (lock && lock.lockedUntil > Date.now()) {
+      throw new AuthServiceError(
+        AuthErrorCode.INVALID_CREDENTIALS,
+        "Too many wrong PINs. Try again in 10 minutes or ask your manager to reset it.",
+        429,
+      );
+    }
+
+    const memberships = await prisma.membership.findMany({
+      where: {
+        phone: input.phone,
+        status: RecordStatus.ACTIVE,
+        pinHash: { not: null },
+        organization: { status: RecordStatus.ACTIVE },
+        user: { status: UserStatus.ACTIVE },
+      },
+      select: { pinHash: true, user: true },
+    });
+
+    let user: (typeof memberships)[number]["user"] | null = null;
+    for (const membership of memberships) {
+      if (membership.pinHash && (await verifyPassword(input.pin, membership.pinHash))) {
+        user = membership.user;
+        break;
+      }
+    }
+
+    if (!user) {
+      const failures = (lock && lock.lockedUntil <= Date.now() ? 0 : (lock?.count ?? 0)) + 1;
+      pinFailures.set(input.phone, { count: failures, lockedUntil: failures >= 5 ? Date.now() + 10 * MS_PER_MINUTE : 0 });
+      throw new AuthServiceError(
+        AuthErrorCode.INVALID_CREDENTIALS,
+        memberships.length === 0 ? "No staff account with this phone number and a PIN" : "Wrong PIN",
+        HTTP_STATUS.UNAUTHORIZED,
+      );
+    }
+    pinFailures.delete(input.phone);
+
+    const accessContext = await getAccessContext(user.id);
+    const accessToken = await signAccessToken(user, accessContext);
+    const refreshToken = generateRefreshToken();
+    const refreshLifetimeDays = input.rememberMe ? REMEMBER_ME_REFRESH_TOKEN_EXPIRY_DAYS : REFRESH_TOKEN_EXPIRY_DAYS;
+
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }),
+      prisma.refreshToken.create({
+        data: {
+          userId: user.id,
+          tokenHash: hashRefreshToken(refreshToken),
+          expiresAt: new Date(Date.now() + refreshLifetimeDays * MS_PER_DAY),
+        },
+      }),
+    ]);
+
+    // Signing in starts the shift.
+    if (accessContext.organizationIds[0]) {
+      await clockInOnSignIn({ userId: user.id, role: user.role, organizationId: accessContext.organizationIds[0], branchIds: accessContext.branchIds });
+    }
 
     return {
       accessToken,
